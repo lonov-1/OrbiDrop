@@ -3508,9 +3508,11 @@ const revealStyle = gameFinished
             : "0 18px 55px rgba(0,0,0,0.08)"
         }}
       >
-        {/* Slightly darker area behind the glass (background separation). */}
+        {/* Slightly darker area behind the glass (background separation).
+            Christmas theme recolors this halo pine-green via CSS. */}
         <div
           aria-hidden="true"
+          className="orbifall-jar-halo"
           style={{
             position: "absolute",
             inset: "-18px -10px -14px -10px",
@@ -3896,9 +3898,11 @@ const revealStyle = gameFinished
             display:"flex",
             alignItems:"flex-start",
             justifyContent:"center",
+            // Result box sits noticeably higher than before (was
+            // 16/18vh, which read as too low on tall phones).
             paddingTop: isSmallScreen
-              ? "calc(16vh + env(safe-area-inset-top))"
-              : "calc(18vh + env(safe-area-inset-top))",
+              ? "calc(9vh + env(safe-area-inset-top))"
+              : "calc(11vh + env(safe-area-inset-top))",
             zIndex:10000
           }}
           onMouseDown={(e) => {

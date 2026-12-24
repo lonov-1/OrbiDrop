@@ -332,6 +332,34 @@ html[data-christmas="true"][data-theme="dark"] .orbifall-game-card {
     0 10px 30px rgba(0, 0, 0, 0.45) !important;
 }
 
+/* Areas beside the glass: the home shell carries bg-neutral-50 /
+   dark:bg-neutral-950, which covered the festive body backdrop and
+   left black strips left and right of the jar. Paint the shell (and
+   the soft halo behind the glass) in the same Christmas green. */
+html[data-christmas="true"] .orbifall-home-shell {
+  background: linear-gradient(180deg, #eef6ea 0%, #e2efe0 55%, #d5e8d2 100%) !important;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-home-shell {
+  background: linear-gradient(180deg, #0c2417 0%, #0b2013 55%, #081a10 100%) !important;
+}
+
+html[data-christmas="true"] .orbifall-jar-halo {
+  background: radial-gradient(
+    circle at center,
+    rgba(30, 107, 58, 0) 58%,
+    rgba(30, 107, 58, 0.14) 100%
+  ) !important;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-jar-halo {
+  background: radial-gradient(
+    circle at center,
+    rgba(11, 32, 19, 0) 58%,
+    rgba(11, 32, 19, 0.55) 100%
+  ) !important;
+}
+
 /* String of lights along the top edge of the card */
 html[data-christmas="true"] .orbifall-game-card::before {
   content: "";
