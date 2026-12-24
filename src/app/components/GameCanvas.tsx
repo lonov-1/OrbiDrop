@@ -3556,7 +3556,8 @@ const revealStyle = gameFinished
             }}
           />
 
-          {/* Thin base line: makes the bottom feel like a settling surface */}
+          {/* Jar floor line: clearly visible settling surface so the
+              fill height can be read against the bottom of the jar. */}
           <div
             aria-hidden="true"
             style={{
@@ -3564,10 +3565,12 @@ const revealStyle = gameFinished
               left: 0,
               right: 0,
               bottom: 0,
-              height: "3px",
-              background: darkMode ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.05)",
+              height: "4px",
+              background: darkMode
+                ? "rgba(255,255,255,0.22)"
+                : "rgba(0,0,0,0.18)",
               pointerEvents: "none",
-              zIndex: 0
+              zIndex: 3
             }}
           />
 
