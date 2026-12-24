@@ -107,7 +107,7 @@ export default function RootLayout({
         />
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var t=localStorage.getItem("orbifallDarkMode");var d=window.matchMedia("(prefers-color-scheme:dark)").matches;var dark=t==="dark"||(t!=="light"&&d);document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("dark",dark);})();`,
+            __html: `(function(){var t=localStorage.getItem("orbifallDarkMode");var d=window.matchMedia("(prefers-color-scheme:dark)").matches;var dark=t==="dark"||(t!=="light"&&d);document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("dark",dark);try{var today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Vienna",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(today>="2026-12-01"&&today<="2027-01-01"){document.documentElement.dataset.christmas="true";}}catch(e){}})();`,
           }}
         />
       </head>

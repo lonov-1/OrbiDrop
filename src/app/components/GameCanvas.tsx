@@ -4,6 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import * as Matter from "matter-js"
 import {
+  CHRISTMAS_BALL_COLORS,
+  CHRISTMAS_CONFETTI_COLORS,
+  isChristmasThemeActive
+} from "@/lib/christmasTheme"
+import {
   runCountUp,
   runImpactScale,
   runDiffReveal,
@@ -602,6 +607,7 @@ export default function GameCanvas() {
   const firstDropOfAttemptRef = useRef(false)
   const prevGameOverRef = useRef(false)
 
+  const [christmasActive] = useState(() => isChristmasThemeActive())
   const [ballCount, setBallCount] = useState(0)
   const [running, setRunning] = useState(false)
   const [gameFinished, setGameFinished] = useState(false)
@@ -1755,7 +1761,8 @@ export default function GameCanvas() {
     const baseR = isSmallScreen ? Math.random() * 4.7 + 8.3 : Math.random() * 5.3 + 10
     const radius = baseR * orbRadiusScaleForTarget(target)
 
-    const baseColor = BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)]
+    const palette = isChristmasThemeActive() ? CHRISTMAS_BALL_COLORS : BALL_COLORS
+    const baseColor = palette[Math.floor(Math.random() * palette.length)]
     const brightnessDelta = Math.floor(Math.random() * 24) - 10
     const ballOpacity = 0.92 + Math.random() * 0.08
 
@@ -1873,7 +1880,8 @@ export default function GameCanvas() {
     for (let i = 0; i < n; i++) {
       const baseR = isSmallScreen ? Math.random() * 4.7 + 8.3 : Math.random() * 5.3 + 10
       const radius = baseR * orbRadiusScaleForTarget(target)
-      const baseColor = BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)]
+      const palette = isChristmasThemeActive() ? CHRISTMAS_BALL_COLORS : BALL_COLORS
+      const baseColor = palette[Math.floor(Math.random() * palette.length)]
       const brightnessDelta = Math.floor(Math.random() * 24) - 10
       const ballOpacity = 0.92 + Math.random() * 0.08
       const keyBucket = Math.max(-24, Math.min(24, Math.round(brightnessDelta / 3) * 3))
@@ -2555,7 +2563,9 @@ export default function GameCanvas() {
     if (!container) return
 
     container.innerHTML = ""
-    const colors = ["#16a34a", "#2a9d8f", "#e9c46a"]
+    const colors = isChristmasThemeActive()
+      ? CHRISTMAS_CONFETTI_COLORS
+      : ["#16a34a", "#2a9d8f", "#e9c46a"]
 
     const particles = 14
     for (let i = 0; i < particles; i++) {
@@ -2933,10 +2943,14 @@ const revealStyle = gameFinished
     (isCounting || isStopping
       ? "cursor-default bg-gradient-to-r from-slate-400 to-slate-600 text-white/90 active:scale-100 "
       : gameOver
-        ? "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
+        ? christmasActive
+          ? "bg-gradient-to-r from-[#1e6b3a] to-[#14532d] text-white ring-1 ring-[#d4a017]/60 active:scale-[0.97] hover:brightness-[1.05] "
+          : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
         : running
           ? "bg-gradient-to-r from-rose-400 to-red-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
-          : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] ") +
+          : christmasActive
+            ? "bg-gradient-to-r from-[#1e6b3a] to-[#14532d] text-white ring-1 ring-[#d4a017]/60 active:scale-[0.97] hover:brightness-[1.05] "
+            : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] ") +
     (showDropPulse ? "orbifall-drop-btn-pulse " : "")
 
   const diffStatAbs =
@@ -3030,7 +3044,7 @@ const revealStyle = gameFinished
               />
             )}
             <span className="truncate tracking-tight" style={{ color: theme.text }}>
-              Orbidrop #{dayNumber}
+              {christmasActive ? "🎄 " : ""}Orbidrop #{dayNumber}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 max-[480px]:gap-0.5">
@@ -3072,7 +3086,9 @@ const revealStyle = gameFinished
                   className={
                     "px-2 py-1 capitalize transition disabled:opacity-50 " +
                     (mode === m
-                      ? "bg-[#2a9d8f] text-white"
+                      ? christmasActive
+                        ? "bg-[#c1272d] text-white"
+                        : "bg-[#2a9d8f] text-white"
                       : darkMode
                         ? "bg-white/[0.06] text-neutral-300"
                         : "bg-black/[0.03] text-neutral-600")
