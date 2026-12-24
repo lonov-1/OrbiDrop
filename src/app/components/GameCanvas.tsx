@@ -1538,11 +1538,13 @@ export default function GameCanvas() {
     })
 
     // Keep a robust physics ground so balls can't tunnel through the floor.
-    // The visual border is minimal; the collision surface can be slightly thicker.
-    const groundHeight = 20
+    // Its top surface sits exactly on the visible jar floor line (bottom
+    // 4px of the jar), so settled orbs rest on the floor instead of
+    // floating 20px above it with a dark gap underneath.
+    const groundHeight = 40
     const ground = Bodies.rectangle(
       playfieldWidth / 2,
-      playfieldHeight - groundHeight / 2,
+      playfieldHeight - 4 + groundHeight / 2,
       playfieldWidth,
       groundHeight,
       {
@@ -3582,7 +3584,9 @@ const revealStyle = gameFinished
             }}
           />
 
-          {/* Subtle inner shadow at the bottom */}
+          {/* Subtle inner shadow at the bottom — kept very light so the
+              lowest orbs and the floor stay clearly visible (a stronger
+              gradient read as a thick black bar covering the jar bottom). */}
           <div
             aria-hidden="true"
             style={{
@@ -3590,11 +3594,10 @@ const revealStyle = gameFinished
               left: 0,
               right: 0,
               bottom: 0,
-              height: "46px",
+              height: "28px",
               background: darkMode
-                ? "linear-gradient(to top, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.14) 45%, rgba(0,0,0,0.00) 100%)"
-                : "linear-gradient(to top, rgba(0,0,0,0.10) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.00) 100%)",
-              filter: "blur(0.25px)",
+                ? "linear-gradient(to top, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.05) 45%, rgba(0,0,0,0.00) 100%)"
+                : "linear-gradient(to top, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.02) 45%, rgba(0,0,0,0.00) 100%)",
               pointerEvents: "none",
               zIndex: 0
             }}
@@ -3643,8 +3646,8 @@ const revealStyle = gameFinished
               bottom: 0,
               height: "4px",
               background: darkMode
-                ? "rgba(255,255,255,0.22)"
-                : "rgba(0,0,0,0.18)",
+                ? "rgba(255,255,255,0.45)"
+                : "rgba(0,0,0,0.35)",
               pointerEvents: "none",
               zIndex: 3
             }}
@@ -3747,7 +3750,9 @@ const revealStyle = gameFinished
           className="[&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
           style={{
             width: "100%",
-            height: "100%"
+            height: "100%",
+            position: "relative",
+            zIndex: 1
           }}
         />
 
@@ -3789,11 +3794,14 @@ const revealStyle = gameFinished
             left:0,
             right:0,
             bottom:0,
+            // Behind the canvas (zIndex 0) and much lighter: this overlay
+            // used to sit above the orbs and darkened the bottom ~14% of
+            // the jar into a black-looking bar hiding the lowest orbs.
             height:"14%",
             background:
-              "linear-gradient(to top, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.028) 38%, rgba(0,0,0,0) 100%)",
+              "linear-gradient(to top, rgba(0,0,0,0.03) 0%, rgba(0,0,0,0.014) 38%, rgba(0,0,0,0) 100%)",
             pointerEvents:"none",
-            zIndex: 1
+            zIndex: 0
           }}
         />
 

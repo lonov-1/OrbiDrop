@@ -31,7 +31,16 @@ function heightVisibleInViewport(el: HTMLElement): number {
  * card never stretches past the content and no empty bar remains under
  * the jar.
  */
-export default function ScaleToFit({ children }: { children: React.ReactNode }) {
+export default function ScaleToFit({
+  children,
+  outerClassName
+}: {
+  children: React.ReactNode
+  /** Card styling applied to the exactly-sized outer box, so the visible
+   * card never stretches past the scaled content (no dead dark bar under
+   * the jar/button in tall viewports). */
+  outerClassName?: string
+}) {
   const containerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
@@ -90,6 +99,7 @@ export default function ScaleToFit({ children }: { children: React.ReactNode }) 
       className="flex h-full max-h-full w-full min-h-0 flex-col items-center justify-center"
     >
       <div
+        className={outerClassName}
         style={{
           width: outerW,
           height: outerH,
