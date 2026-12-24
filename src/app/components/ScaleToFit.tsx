@@ -3,8 +3,12 @@
 import { useLayoutEffect, useRef, useState } from "react"
 
 const FRAME_WIDTH = 390
-/** Design frame tall enough for header + jar + action row; avoids clipping at scale 1. */
-const FRAME_HEIGHT = 800
+/**
+ * Design frame tall enough for header panel (incl. round chips) + jar (520)
+ * + action row + bottom padding. At 800 the real content (~815) overflowed
+ * the frame and the outer overflow:hidden clipped the jar bottom / button.
+ */
+const FRAME_HEIGHT = 830
 
 function heightVisibleInViewport(el: HTMLElement): number {
   if (typeof window === "undefined") return el.getBoundingClientRect().height

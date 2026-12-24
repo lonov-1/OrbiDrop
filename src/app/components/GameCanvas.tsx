@@ -1234,6 +1234,12 @@ export default function GameCanvas() {
       setStopDiff(last.diff)
       setGameFinished(true)
       setDiffRevealVisible(true)
+      if (results.length >= GAME.maxAttempts) {
+        // Restored finished game (reload / navigation back): the result
+        // dialog must not auto-open again — only the stats button opens it.
+        setStorageItem(`orbidropStatsSeen:${todayKey}`, "true")
+        setStatsAutoOpened(true)
+      }
     }
   }, [todayKey])
 
@@ -1356,6 +1362,10 @@ export default function GameCanvas() {
     })
   }, [gameOver, attemptResults])
 
+  // The finished-game dialog auto-opens only once per day, directly after
+  // the final round. A persisted "seen" flag stops it re-opening on reload,
+  // after returning from /terms or /links, or after switching modes.
+  const statsSeenKey = `orbidropStatsSeen:${todayKey}`
   useEffect(() => {
     if (
       !gameOver ||
@@ -1365,17 +1375,22 @@ export default function GameCanvas() {
       statsDismissed
     )
       return
+    if (getStorageItem(statsSeenKey) === "true") {
+      setStatsAutoOpened(true)
+      return
+    }
 
     // Give the final result/diff/reveal a moment to finish
     // before mounting the full Statistics modal.
     const delayMs = isSmallScreen ? 850 : 750
     const t = window.setTimeout(() => {
+      setStorageItem(statsSeenKey, "true")
       setStatsAutoOpened(true)
       setShowStats(true)
     }, delayMs)
 
     return () => window.clearTimeout(t)
-  }, [gameOver, bestDiff, showStats, statsAutoOpened, isSmallScreen])
+  }, [gameOver, bestDiff, showStats, statsAutoOpened, statsDismissed, isSmallScreen, statsSeenKey])
 
   useEffect(() => {
     if (!showStats) {
@@ -2596,8 +2611,35 @@ export default function GameCanvas() {
     }
   }, [rewardBurstId, stopDiff])
 
+  const [shareFallbackText, setShareFallbackText] = useState<string | null>(null)
+
+  /** Last-resort copy via a temporary textarea; returns success. */
+  const copyTextFallback = (text: string): boolean => {
+    try {
+      const ta = document.createElement("textarea")
+      ta.value = text
+      ta.setAttribute("readonly", "")
+      ta.style.position = "fixed"
+      ta.style.opacity = "0"
+      document.body.appendChild(ta)
+      ta.select()
+      ta.setSelectionRange(0, text.length)
+      const ok = document.execCommand("copy")
+      ta.remove()
+      return ok
+    } catch {
+      return false
+    }
+  }
+
   const shareResult = async () => {
-    if (bestDiff === null) return
+    if (bestDiff === null) {
+      showToast("Finish today's rounds first 🎯")
+      return
+    }
+    // Immediate feedback: share/clipboard can block or fail silently in
+    // some browsers — the user must always see that the tap registered.
+    showToast("Sharing…")
 
     let text = `Orbidrop #${dayNumber}\n`
     text += `🎯 Target ${dailyTarget}\n\n`
@@ -2635,7 +2677,10 @@ export default function GameCanvas() {
           showToast("Shared ✓")
           return
         } catch (e) {
-          if (e instanceof DOMException && e.name === "AbortError") return
+          if (e instanceof DOMException && e.name === "AbortError") {
+            showToast("Share cancelled")
+            return
+          }
           /* fall through to clipboard */
         }
       }
@@ -2644,9 +2689,17 @@ export default function GameCanvas() {
     try {
       await navigator.clipboard.writeText(text)
       showToast("Result copied ✓ Share it with friends 🚀")
+      return
     } catch {
-      console.log(text)
+      /* clipboard blocked — try the textarea fallback below */
     }
+    if (copyTextFallback(text)) {
+      showToast("Result copied ✓ Share it with friends 🚀")
+      return
+    }
+    // Never fail silently: show the text so it can be copied manually.
+    setShareFallbackText(text)
+    showToast("Copy failed – copy your result below")
   }
 
   useEffect(() => {
@@ -2693,9 +2746,16 @@ export default function GameCanvas() {
     try {
       await navigator.clipboard.writeText(text)
       showToast("Global Orb win copied ✓")
+      return
     } catch {
-      console.log(text)
+      /* fall through to fallback */
     }
+    if (copyTextFallback(text)) {
+      showToast("Global Orb win copied ✓")
+      return
+    }
+    setShareFallbackText(text)
+    showToast("Copy failed – copy your result below")
   }
 
   let percentile: number | null = null
@@ -2866,9 +2926,10 @@ const revealStyle = gameFinished
       <div
         className="relative flex w-full flex-col items-center overflow-hidden"
         style={{
-          paddingBottom: isCompact
-            ? "max(4px, var(--orbifall-game-bottom-pad, 8px))"
-            : "max(8px, var(--orbifall-game-bottom-pad, 40px))"
+          // Small gap between jar and action button only — the old
+          // --orbifall-game-bottom-pad (32–40px) added a dead bar under
+          // the jar and pushed the content past the design frame height.
+          paddingBottom: isCompact ? "6px" : "10px"
         }}
       >
 
@@ -3358,6 +3419,9 @@ const revealStyle = gameFinished
         style={{
           width: `${playfieldWidth}px`,
           height: `${playfieldHeight}px`,
+          // Never let flex shrink the jar: a shrunk jar clips the canvas
+          // and cuts off the lowest orbs / jar floor.
+          flexShrink: 0,
           marginTop: isCompact ? "0px" : "2px",
           position: "relative",
           borderRadius: "0 0 16px 16px",
@@ -3597,6 +3661,10 @@ const revealStyle = gameFinished
 
         <div
           ref={sceneRef}
+          // Force the Matter canvas to fill the jar exactly (it has no
+          // inline size when devicePixelRatio is 1), so the jar floor
+          // and lowest orbs are never cut off at the canvas edge.
+          className="[&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
           style={{
             width: "100%",
             height: "100%"
@@ -3747,6 +3815,7 @@ const revealStyle = gameFinished
             if (e.target !== e.currentTarget) return
             setShowStats(false)
             setStatsDismissed(true)
+            setStorageItem(statsSeenKey, "true")
           }}
         >
 
@@ -3771,6 +3840,7 @@ const revealStyle = gameFinished
               onClick={() => {
                 setShowStats(false)
                 setStatsDismissed(true)
+                setStorageItem(statsSeenKey, "true")
               }}
               aria-label="Close stats"
               style={{
@@ -4128,6 +4198,49 @@ const revealStyle = gameFinished
         </div>,
         document.body
       )}
+
+      {shareFallbackText && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label="Copy your result"
+            className="fixed inset-0 z-[10500] flex items-center justify-center p-4"
+            style={{ background: theme.overlay }}
+            onMouseDown={e => {
+              if (e.target === e.currentTarget) setShareFallbackText(null)
+            }}
+          >
+            <div
+              className="w-full max-w-[340px] rounded-2xl p-5 text-center shadow-xl"
+              style={{ background: theme.modal, color: theme.modalText }}
+            >
+              <h2 className="m-0 text-base font-semibold">Copy your result</h2>
+              <p className="mt-2 text-sm" style={{ color: theme.modalMuted }}>
+                Automatic copying was blocked. Long-press the text to copy it.
+              </p>
+              <textarea
+                readOnly
+                value={shareFallbackText}
+                rows={8}
+                onFocus={e => e.currentTarget.select()}
+                className="mt-3 w-full rounded-xl border p-3 text-left text-sm"
+                style={{
+                  background: theme.card,
+                  color: theme.modalText,
+                  borderColor: theme.border
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShareFallbackText(null)}
+                className="mt-4 w-full rounded-xl border-0 bg-[#2a9d8f] px-4 py-2.5 font-semibold text-white"
+              >
+                Done
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {toast && typeof document !== "undefined" &&
         createPortal(
