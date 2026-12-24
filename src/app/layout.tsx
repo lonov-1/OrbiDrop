@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 })
 
 const siteUrl = "https://orbidrop.com"
-const defaultTitle = "Orbidrop – Addictive Free Browser Skill Game"
+const defaultTitle = "Orbidrop – Free Daily Orb Dropping Game"
 const defaultDescription =
-  "Play Orbidrop – a fast-paced, addictive browser game. Drop, aim and survive before the glass fills up. Free and no download needed."
+  "Play Orbidrop free in your browser: drop the orbs, stop as close to today's target number as you can, and beat your friends. New daily challenge, 3 tries, no download."
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
@@ -26,13 +26,17 @@ export const metadata: Metadata = {
   },
   description: defaultDescription,
   keywords: [
+    "daily game",
+    "daily browser game",
+    "orb dropping game",
     "free browser game",
-    "addictive game",
     "skill game",
-    "online game",
     "physics game",
     "Orbidrop",
   ],
+  authors: [{ name: "Orbidrop", url: siteUrl }],
+  creator: "Orbidrop",
+  category: "game",
   applicationName: "Orbidrop",
   openGraph: {
     type: "website",
@@ -46,7 +50,7 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "Orbidrop – Addictive Browser Game",
+        alt: "Orbidrop – free daily orb dropping game",
       },
     ],
   },
@@ -65,6 +69,12 @@ export const metadata: Metadata = {
   robots: {
     index: true,
     follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
   },
   icons: {
     icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
@@ -75,20 +85,43 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   viewportFit: "cover",
   themeColor: "#2a9d8f",
 }
 
-const videoGameJsonLd = {
+const structuredDataJsonLd = {
   "@context": "https://schema.org",
-  "@type": "VideoGame",
-  name: "Orbidrop",
-  description: "Addictive browser-based skill game",
-  applicationCategory: "Game",
-  operatingSystem: "Any",
-  url: siteUrl,
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": `${siteUrl}/#website`,
+      name: "Orbidrop",
+      url: siteUrl,
+      inLanguage: "en",
+      description: defaultDescription,
+    },
+    {
+      "@type": "VideoGame",
+      "@id": `${siteUrl}/#game`,
+      name: "Orbidrop",
+      url: siteUrl,
+      description: defaultDescription,
+      applicationCategory: "Game",
+      operatingSystem: "Any (web browser)",
+      gamePlatform: "Web browser",
+      genre: ["Skill game", "Physics game", "Daily game"],
+      playMode: "SinglePlayer",
+      inLanguage: "en",
+      isAccessibleForFree: true,
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "EUR",
+        availability: "https://schema.org/InStock",
+      },
+      image: `${siteUrl}/og-image.png`,
+    },
+  ],
 }
 
 export default function RootLayout({
@@ -102,7 +135,7 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{
-            __html: JSON.stringify(videoGameJsonLd),
+            __html: JSON.stringify(structuredDataJsonLd),
           }}
         />
         <script

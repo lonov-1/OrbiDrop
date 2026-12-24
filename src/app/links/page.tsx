@@ -3,13 +3,81 @@ import Link from "next/link"
 import { LegalBackLink } from "@/app/components/LegalBackLink"
 import { ScrollToHash } from "@/app/components/ScrollToHash"
 
+const guideTitle = "How to Play Orbidrop – Rules, Tips & Daily Challenge Guide"
+const guideDescription =
+  "How Orbidrop works: drop the orbs, stop close to the daily target, best of 3 tries counts. Rules, scoring, practice mode, streaks and tips for a smaller diff."
+
 export const metadata: Metadata = {
-  title: "Links & guide",
-  description:
-    "Orbidrop — free browser skill game: how to play, high-score tips, and links to imprint, privacy policy, and terms of use.",
+  title: guideTitle,
+  description: guideDescription,
   alternates: {
     canonical: "/links",
   },
+  openGraph: {
+    type: "article",
+    locale: "en_US",
+    url: "https://orbidrop.com/links",
+    siteName: "Orbidrop",
+    title: guideTitle,
+    description: guideDescription,
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Orbidrop – free daily orb dropping game",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: guideTitle,
+    description: guideDescription,
+    images: ["/og-image.png"],
+  },
+}
+
+const faqs = [
+  {
+    question: "What is Orbidrop?",
+    answer:
+      "Orbidrop is a free daily browser game. Colorful orbs rain into a jar and you stop the flow as close to the day's target number as possible. Everyone gets the same target each day.",
+  },
+  {
+    question: "How many tries do I get each day?",
+    answer:
+      "Three attempts per daily challenge. Your best result counts: the smallest difference (diff) between your orb count and the target.",
+  },
+  {
+    question: "Do orbs still count after I press STOP?",
+    answer:
+      "Yes. Orbs that are already falling when you tap STOP still land in the jar and count, so it pays to stop a little early.",
+  },
+  {
+    question: "Is Orbidrop free? Do I need an account or download?",
+    answer:
+      "Orbidrop is free and runs directly in your browser on phone or desktop. No download and no account are needed to play.",
+  },
+  {
+    question: "What is practice mode?",
+    answer:
+      "Practice mode is unlimited play with random targets. It does not use up your daily attempts and does not affect your streak, so it is ideal for getting a feel for the jar.",
+  },
+  {
+    question: "How does the daily streak work?",
+    answer:
+      "Finish the daily challenge on consecutive days to build your streak. A new target appears every day.",
+  },
+]
+
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map((faq) => ({
+    "@type": "Question",
+    name: faq.question,
+    acceptedAnswer: { "@type": "Answer", text: faq.answer },
+  })),
 }
 
 export default function LinksPage() {
@@ -23,12 +91,16 @@ export default function LinksPage() {
         lineHeight: 1.6,
       }}
     >
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+      />
       <ScrollToHash />
       <LegalBackLink />
 
       <header className="text-center">
         <h1 className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
-          Orbidrop – The Addictive Browser Game
+          How to play Orbidrop – the daily orb dropping game
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-pretty text-sm leading-relaxed text-black/75 dark:text-white/75">
           Orbidrop is a free browser-based skill game where you drop orbs into the container and stop as close to the daily target number as possible. Easy to play, hard to master.
@@ -44,6 +116,9 @@ export default function LinksPage() {
         </a>
         <a href="#tips" className="text-[#2a9d8f] underline-offset-4 hover:underline">
           Tips
+        </a>
+        <a href="#faq" className="text-[#2a9d8f] underline-offset-4 hover:underline">
+          FAQ
         </a>
         <Link href="/imprint" className="text-[#2a9d8f] underline-offset-4 hover:underline">
           Imprint
@@ -116,6 +191,23 @@ export default function LinksPage() {
             how to play
           </a>{" "}
           above.
+        </p>
+      </section>
+
+      <section id="faq" className="mt-12 scroll-mt-8">
+        <h2 className="text-xl font-semibold">Orbidrop FAQ</h2>
+        {faqs.map((faq) => (
+          <div key={faq.question} className="mt-6">
+            <h3 className="text-lg font-semibold">{faq.question}</h3>
+            <p className="mt-2">{faq.answer}</p>
+          </div>
+        ))}
+        <p className="mt-6">
+          Ready?{" "}
+          <Link href="/" className="text-[#2a9d8f] underline-offset-4 hover:underline">
+            Play today&apos;s Orbidrop daily challenge
+          </Link>{" "}
+          – it takes less than a minute.
         </p>
       </section>
 

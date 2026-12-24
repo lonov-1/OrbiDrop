@@ -10,8 +10,8 @@ export const revalidate = 3600
 
 export function generateMetadata(): Metadata {
   const { dayNumber, target } = getDailyChallenge()
-  const title = `Orbidrop #${dayNumber} – target ${target}`
-  const description = `Today's Orbidrop target is ${target} orbs. 3 tries, best diff counts. Drop, stop, and beat your friends!`
+  const title = `Orbidrop #${dayNumber} – Daily Orb Dropping Game, Target ${target}`
+  const description = `Play today's free Orbidrop daily challenge: drop the orbs and stop as close to ${target} as you can. 3 tries, best diff counts – no download, straight in your browser.`
   return {
     title,
     description,
@@ -54,7 +54,7 @@ function SiteFooterLinks() {
           href="/links"
           className="rounded px-0.5 py-px font-medium text-inherit no-underline hover:opacity-100 hover:underline"
         >
-          Links &amp; guide
+          How to play &amp; tips
         </Link>
         {sep}
         <Link
@@ -91,7 +91,7 @@ export default function Home() {
       }
     >
       <HomeBodyScroll />
-      <h1 className="sr-only">Orbidrop – The Addictive Browser Game</h1>
+      <h1 className="sr-only">Orbidrop – free daily orb dropping game</h1>
 
       <div className="flex min-h-0 flex-1 flex-col px-3">
         <div className="mx-auto flex min-h-0 w-full max-w-[420px] flex-1 flex-col gap-2">
