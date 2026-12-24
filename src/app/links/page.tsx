@@ -31,8 +31,7 @@ export default function LinksPage() {
           Orbidrop – The Addictive Browser Game
         </h1>
         <p className="mx-auto mt-4 max-w-xl text-pretty text-sm leading-relaxed text-black/75 dark:text-white/75">
-          Orbidrop is a free browser-based skill game where you drop and combine elements
-          before the container fills up. Easy to play, hard to master.
+          Orbidrop is a free browser-based skill game where you drop orbs into the container and stop as close to the daily target number as possible. Easy to play, hard to master.
         </p>
       </header>
 
@@ -60,8 +59,10 @@ export default function LinksPage() {
       <section id="how-to-play" className="mt-12 scroll-mt-8">
         <h2 className="text-xl font-semibold">How to play Orbidrop</h2>
         <p className="mt-3">
-          Aim each drop toward the target number and release when you are ready. You have three
-          attempts per day—use them wisely.
+          Tap DROP to start the orbs, then tap STOP when you think you will land on the target
+          number. Orbs already falling still count, so stop a little early. You have three
+          attempts per day and your best diff counts. Practice mode is unlimited with random
+          targets.
         </p>
         <p className="mt-3">
           Orbidrop is a{" "}

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 
 const FRAME_WIDTH = 390
 /** Design frame tall enough for header + jar + action row; avoids clipping at scale 1. */
-const FRAME_HEIGHT = 1024
+const FRAME_HEIGHT = 800
 
 function heightVisibleInViewport(el: HTMLElement): number {
   if (typeof window === "undefined") return el.getBoundingClientRect().height
@@ -69,7 +69,7 @@ export default function ScaleToFit({ children }: { children: React.ReactNode }) 
   return (
     <div
       ref={containerRef}
-      className="flex h-full max-h-full w-full min-h-0 flex-col items-center justify-start"
+      className="flex h-full max-h-full w-full min-h-0 flex-col items-center justify-center"
     >
       <div
         style={{

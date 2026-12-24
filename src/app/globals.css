@@ -94,6 +94,21 @@ body {
   height: 100dvh;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
+  background: #ffffff;
+  color: #171717;
+}
+
+html[data-theme="dark"] .orbifall-legal-main {
+  background: #0f0f0f;
+  color: #e5e5e5;
+}
+
+.orbifall-legal-main a {
+  color: #1f7a6d;
+}
+
+html[data-theme="dark"] .orbifall-legal-main a {
+  color: #5eead4;
 }
 
 /* Home: locked viewport height (app-like; main fills via flex) */

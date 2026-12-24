@@ -62,7 +62,7 @@ export default function Home() {
   return (
     <main
       className={
-        "orbifall-home-shell box-border flex min-h-[100dvh] flex-col bg-neutral-50 " +
+        "orbifall-home-shell box-border flex h-[100dvh] flex-col bg-neutral-50 " +
         "pt-[env(safe-area-inset-top)] pb-[calc(22px+env(safe-area-inset-bottom))] dark:bg-neutral-950"
       }
     >
