@@ -704,9 +704,10 @@ export default function GameCanvas() {
   const withAudioContext = (fn: (ctx: AudioContext) => void) => {
     if (typeof window === "undefined") return
     if (!soundEnabledRef.current) return
-    const AnyWindow = window as any
     if (!audioCtxRef.current) {
-      const Ctx = window.AudioContext || AnyWindow.webkitAudioContext
+      const Ctx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (!Ctx) return
       audioCtxRef.current = new Ctx()
     }
@@ -1192,6 +1193,23 @@ export default function GameCanvas() {
   const [attemptResults, setAttemptResults] = useState<number[]>([])
   const [roundCounts, setRoundCounts] = useState<number[]>([])
   const [bestDiff, setBestDiff] = useState<number | null>(null)
+  /** Friend challenge from a shared link (?challenge=<bestDiff>&day=<n>); no personal data. */
+  const [challenge, setChallenge] = useState<{ diff: number; day: number | null } | null>(null)
+  /** Real percentile from today's submitted results; null until loaded / not enough players. */
+  const [realPercentile, setRealPercentile] = useState<{ percentile: number; players: number } | null>(null)
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const diff = Number(params.get("challenge"))
+      if (params.has("challenge") && Number.isInteger(diff) && diff >= 0 && diff <= 1000) {
+        const dayParam = Number(params.get("day"))
+        setChallenge({ diff, day: Number.isInteger(dayParam) && dayParam > 0 ? dayParam : null })
+      }
+    } catch {
+      /* malformed link — ignore */
+    }
+  }, [])
   const [stats, setStats] = useState<Stats>(() => {
     const stored = readStoredOrbifallStats()
     return (
@@ -1306,6 +1324,30 @@ export default function GameCanvas() {
 
   const dailyGameOver = attempt > GAME.maxAttempts
   const gameOver = mode === "daily" && dailyGameOver
+
+  // Real percentile from today's results once the day is finished.
+  // Falls back to the local estimate when there are too few players.
+  useEffect(() => {
+    if (!dailyGameOver || bestDiff === null) return
+    let cancelled = false
+    fetch(
+      `/api/daily-percentile?date=${encodeURIComponent(todayKey)}&bestDiff=${bestDiff}`,
+      { credentials: "include" }
+    )
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data) return
+        if (typeof data.percentile === "number" && typeof data.players === "number") {
+          setRealPercentile({ percentile: data.percentile, players: data.players })
+        }
+      })
+      .catch(() => {
+        /* offline — estimate stays */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dailyGameOver, bestDiff, todayKey])
 
   // When a new game finishes (gameOver flips from false -> true),
   // reset the stats-open locks so the stats can appear again.
@@ -2229,7 +2271,7 @@ export default function GameCanvas() {
       }
 
       // Persist this attempt + sync rounds from server (peek is source of truth for UI).
-      submitAttemptPromise?.then(async (data: any) => {
+      submitAttemptPromise?.then(async (data: { ok?: boolean; attemptsUsed?: number; bestDiff?: number | null; isDayComplete?: boolean } | null) => {
         try {
           if (data?.ok) {
             const completed = Number(data.attemptsUsed ?? 0)
@@ -2246,8 +2288,9 @@ export default function GameCanvas() {
               .catch(() => {})
 
             if (typeof data.bestDiff === "number") {
+              const submittedBest = data.bestDiff
               setBestDiff(prev =>
-                prev === null ? data.bestDiff : Math.min(prev, data.bestDiff as number)
+                prev === null ? submittedBest : Math.min(prev, submittedBest)
               )
             }
 
@@ -2661,9 +2704,9 @@ export default function GameCanvas() {
 
     text += `\nBest diff: ${bestDiff}`
 
-    text += `\nCan you beat me?`
+    text += `\nCan you beat my best diff of ${bestDiff}?`
 
-    text += `\n\nPlay: https://orbidrop.com`
+    text += `\n\nPlay: https://orbidrop.com/?challenge=${bestDiff}&day=${dayNumber}`
 
     const title = `Orbidrop #${dayNumber}`
     const sharePayload: ShareData = { title, text }
@@ -2781,6 +2824,8 @@ export default function GameCanvas() {
     const score = 100 - statsModalBestDiff * 4
     percentile = Math.max(1, Math.min(99, Math.round(score)))
   }
+  const percentileIsReal = realPercentile !== null
+  if (percentileIsReal) percentile = realPercentile.percentile
 
   useEffect(() => {
 
@@ -3095,6 +3140,21 @@ const revealStyle = gameFinished
             </button>
           </div>
         </div>
+
+        {challenge && mode === "daily" && (
+          <div
+            role="status"
+            className="w-full rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1.5 text-center text-[13px] font-semibold text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
+          >
+            {gameOver && bestDiff !== null
+              ? bestDiff < challenge.diff
+                ? `🏆 You beat the challenge: ${bestDiff} vs ${challenge.diff}`
+                : bestDiff === challenge.diff
+                  ? `🤝 Challenge tied at ${challenge.diff}`
+                  : `💪 Challenge missed: ${bestDiff} vs ${challenge.diff}`
+              : `⚔️ Friend challenge${challenge.day ? ` from Orbidrop #${challenge.day}` : ""}: beat a best diff of ${challenge.diff}!`}
+          </div>
+        )}
 
         {/* Target (primary) + Rounds (secondary) — full-width pill, tight vertical rhythm */}
         <div
@@ -3885,6 +3945,16 @@ const revealStyle = gameFinished
             {percentile && (
               <p style={{ color: theme.modalText }}>
                 🌍You beat <b>{percentile}%</b> of players today
+                {percentileIsReal ? ` (${realPercentile.players} players)` : ""}
+              </p>
+            )}
+            {challenge && statsModalBestDiff !== null && (
+              <p style={{ color: theme.modalText }}>
+                {statsModalBestDiff < challenge.diff
+                  ? `🏆 Challenge beaten! Your ${statsModalBestDiff} vs their ${challenge.diff}`
+                  : statsModalBestDiff === challenge.diff
+                    ? `🤝 Challenge tied at ${challenge.diff} — rematch tomorrow!`
+                    : `💪 Challenge missed: your ${statsModalBestDiff} vs their ${challenge.diff}`}
               </p>
             )}
 

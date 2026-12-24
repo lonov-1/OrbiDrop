@@ -77,7 +77,7 @@ export async function POST(req: Request) {
           ok: false,
           error: profileErr.message,
           code: profileErr.code,
-          details: (profileErr as any).details
+          details: profileErr.details
         },
         500,
         playerId,
@@ -93,7 +93,7 @@ export async function POST(req: Request) {
 
     if (countErr) {
       return jsonWithPlayerCookie(
-        { ok: false, error: countErr.message, code: countErr.code, details: (countErr as any).details },
+        { ok: false, error: countErr.message, code: countErr.code, details: countErr.details },
         500,
         playerId,
         isNew
@@ -124,7 +124,7 @@ export async function POST(req: Request) {
 
     if (quotaErr) {
       return jsonWithPlayerCookie(
-        { ok: false, error: quotaErr.message, code: quotaErr.code, details: (quotaErr as any).details },
+        { ok: false, error: quotaErr.message, code: quotaErr.code, details: quotaErr.details },
         500,
         playerId,
         isNew
@@ -151,7 +151,7 @@ export async function POST(req: Request) {
       )
       if (healErr) {
         return jsonWithPlayerCookie(
-          { ok: false, error: healErr.message, code: healErr.code, details: (healErr as any).details },
+          { ok: false, error: healErr.message, code: healErr.code, details: healErr.details },
           500,
           playerId,
           isNew
@@ -194,7 +194,7 @@ export async function POST(req: Request) {
           ok: false,
           error: insertErr.message ?? "Insert failed",
           code: insertErr.code,
-          details: (insertErr as any).details
+          details: insertErr.details
         },
         500,
         playerId,
@@ -219,7 +219,7 @@ export async function POST(req: Request) {
             ok: false,
             error: bestRowErr.message,
             code: bestRowErr.code,
-            details: (bestRowErr as any).details
+            details: bestRowErr.details
           },
           500,
           playerId,
@@ -243,7 +243,7 @@ export async function POST(req: Request) {
             ok: false,
             error: existingStatsErr.message,
             code: existingStatsErr.code,
-            details: (existingStatsErr as any).details
+            details: existingStatsErr.details
           },
           500,
           playerId,
@@ -285,7 +285,7 @@ export async function POST(req: Request) {
             ok: false,
             error: statsUpsertErr.message,
             code: statsUpsertErr.code,
-            details: (statsUpsertErr as any).details
+            details: statsUpsertErr.details
           },
           500,
           playerId,
