@@ -95,8 +95,12 @@ export default function Home() {
 
       <div className="flex min-h-0 flex-1 flex-col px-3">
         <div className="mx-auto flex min-h-0 w-full max-w-[420px] flex-1 flex-col gap-2">
-          <div className="orbifall-game-card relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl bg-white shadow-md dark:bg-neutral-900">
-            <ScaleToFit>
+          {/* The visible card is the exactly-sized ScaleToFit outer box.
+              This wrapper only provides the available area; if the card
+              itself stretched to the full viewport height, tall viewports
+              showed a dead dark bar under the jar/button. */}
+          <div className="relative min-h-0 w-full flex-1">
+            <ScaleToFit outerClassName="orbifall-game-card overflow-hidden rounded-2xl bg-white shadow-md dark:bg-neutral-900">
               <GameCanvasLoader />
             </ScaleToFit>
           </div>
