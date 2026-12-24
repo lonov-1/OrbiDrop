@@ -3681,13 +3681,14 @@ const revealStyle = gameFinished
 
         <div
           aria-hidden="true"
-          className="orbifall-target-watermark pointer-events-none absolute left-1/2 z-0"
+          className="orbifall-target-watermark pointer-events-none absolute inset-x-0 z-0 text-center tabular-nums"
           style={{
             top: "28%",
             fontSize: isCompact ? "118px" : "138px",
             color: theme.feedbackText,
             textShadow: "none",
-            letterSpacing: "-0.02em",
+            letterSpacing: "normal",
+            transform: "translateY(-50%)",
             filter: "blur(0.45px)"
           }}
         >

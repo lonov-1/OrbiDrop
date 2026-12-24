@@ -206,11 +206,11 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
   0%,
   100% {
     opacity: 0.12;
-    transform: translate(-50%, -50%) scale(1);
+    transform: translateY(-50%) scale(1);
   }
   50% {
     opacity: 0.15;
-    transform: translate(-50%, -50%) scale(1.02);
+    transform: translateY(-50%) scale(1.02);
   }
 }
 
