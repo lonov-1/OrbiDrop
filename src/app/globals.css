@@ -418,6 +418,39 @@ html[data-christmas="true"] .orbifall-drop-btn-pulse {
   }
 }
 
+/* Jar / playfield in the same Christmas green as the subpages:
+   dark uses the legal-page pine (#0b2013, body gradient #0c2417 →
+   #081a10), light a pale pine tint so the cream/gold orbs and the
+   gold target watermark stay clearly visible. */
+html[data-christmas="true"] .orbifall-jar-glass {
+  background: linear-gradient(
+    180deg,
+    #e4f2e6 0%,
+    #d3ead8 55%,
+    #c2e2cb 100%
+  ) !important;
+  border-color: rgba(30, 107, 58, 0.35) !important;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-jar-glass {
+  background: linear-gradient(
+    180deg,
+    #0c2417 0%,
+    #0b2013 55%,
+    #081a10 100%
+  ) !important;
+  border-color: rgba(212, 160, 23, 0.35) !important;
+}
+
+/* Jar floor line stays clearly readable on the green */
+html[data-christmas="true"] .orbifall-jar-floor {
+  background: rgba(20, 83, 45, 0.5) !important;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-jar-floor {
+  background: rgba(212, 160, 23, 0.65) !important;
+}
+
 /* Legal pages stay readable, just warm-tinted */
 html[data-christmas="true"] .orbifall-legal-main {
   background: #fdf6ec;

@@ -3539,6 +3539,7 @@ const revealStyle = gameFinished
         >
         <div
           ref={glassRef}
+          className="orbifall-jar-glass"
           style={{
             width: "100%",
             height: "100%",
@@ -3639,6 +3640,7 @@ const revealStyle = gameFinished
               fill height can be read against the bottom of the jar. */}
           <div
             aria-hidden="true"
+            className="orbifall-jar-floor"
             style={{
               position: "absolute",
               left: 0,
