@@ -2757,6 +2757,83 @@ export default function GameCanvas() {
     showToast("Copy failed – copy your result below")
   }
 
+  /**
+   * Share the result as a generated image (portrait PNG from
+   * /api/share-image — only result values, no personal data).
+   * Mobile: native share sheet with the image file. Fallbacks:
+   * download the image, then the text share above.
+   */
+  const shareResultImage = async () => {
+    if (bestDiff === null) {
+      showToast("Finish today's rounds first 🎯")
+      return
+    }
+    showToast("Creating image…")
+
+    const pct =
+      realPercentile?.percentile ??
+      Math.max(1, Math.min(99, Math.round(100 - bestDiff * 4)))
+    const params = new URLSearchParams({
+      day: String(dayNumber),
+      target: String(dailyTarget),
+      counts: roundCounts.join(","),
+      best: String(bestDiff),
+      pct: String(pct),
+    })
+    const imageUrl = `/api/share-image?${params.toString()}`
+    const text = `Orbidrop #${dayNumber} — best diff ${bestDiff}. Can you beat it? Play: https://orbidrop.com/?challenge=${bestDiff}&day=${dayNumber}`
+
+    let blob: Blob
+    try {
+      const res = await fetch(imageUrl)
+      if (!res.ok) throw new Error(`share-image ${res.status}`)
+      blob = await res.blob()
+    } catch {
+      // Image generation failed — fall back to the text share.
+      void shareResult()
+      return
+    }
+
+    const file = new File([blob], `orbidrop-${dayNumber}-result.png`, {
+      type: "image/png",
+    })
+    const payload: ShareData = { title: `Orbidrop #${dayNumber}`, text, files: [file] }
+
+    if (
+      typeof navigator !== "undefined" &&
+      typeof navigator.share === "function" &&
+      typeof navigator.canShare === "function" &&
+      navigator.canShare(payload)
+    ) {
+      try {
+        await navigator.share(payload)
+        showToast("Shared ✓")
+        return
+      } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") {
+          showToast("Share cancelled")
+          return
+        }
+        /* fall through to download */
+      }
+    }
+
+    // No file-share support (most desktops): download the image instead.
+    try {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = file.name
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      showToast("Image downloaded ✓ Share it with friends 🚀")
+    } catch {
+      void shareResult()
+    }
+  }
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== "Space" && e.code !== "Enter") return
@@ -4074,23 +4151,50 @@ const revealStyle = gameFinished
 
             
 
-            <button
-              onClick={shareResult}
+            <div
               style={{
                 marginTop:"18px",
-                padding:"12px 26px",
-                borderRadius:"10px",
-                border:"none",
-                backgroundImage:"linear-gradient(180deg, #39b2a2 0%, #2a9d8f 100%)",
-                background:"#2a9d8f",
-                color:"white",
-                cursor:"pointer",
-                boxShadow:"0 10px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.22)",
-                fontSize:"16px"
+                display:"flex",
+                gap:"10px",
+                justifyContent:"center",
+                flexWrap:"wrap"
               }}
             >
-              Share result
-            </button>
+              <button
+                onClick={shareResult}
+                style={{
+                  padding:"12px 22px",
+                  borderRadius:"10px",
+                  border:"none",
+                  backgroundImage:"linear-gradient(180deg, #39b2a2 0%, #2a9d8f 100%)",
+                  background:"#2a9d8f",
+                  color:"white",
+                  cursor:"pointer",
+                  boxShadow:"0 10px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.22)",
+                  fontSize:"16px"
+                }}
+              >
+                Share result
+              </button>
+              <button
+                onClick={shareResultImage}
+                aria-label="Share result as image"
+                style={{
+                  padding:"12px 22px",
+                  borderRadius:"10px",
+                  border:"none",
+                  backgroundImage:"linear-gradient(180deg, #e9c46a 0%, #d4a017 100%)",
+                  background:"#d4a017",
+                  color:"#1a1a1a",
+                  cursor:"pointer",
+                  boxShadow:"0 10px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.35)",
+                  fontSize:"16px",
+                  fontWeight:700
+                }}
+              >
+                🖼️ Share image
+              </button>
+            </div>
 
             <p style={{marginTop:"16px",fontSize:"14px",color: theme.modalMuted,fontWeight:"bold"}}>
               New challenge in {timeLeft}
