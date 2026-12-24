@@ -4,6 +4,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import * as Matter from "matter-js"
 import {
+  CHRISTMAS_BALL_COLORS,
+  CHRISTMAS_CONFETTI_COLORS,
+  isChristmasThemeActive
+} from "@/lib/christmasTheme"
+import {
   runCountUp,
   runImpactScale,
   runDiffReveal,
@@ -307,7 +312,29 @@ function attemptFromOfflineState(st: OfflineDaily): number {
 /** Survives tab close (unlike sessionStorage). Same device + calendar day = same quota snapshot. */
 const ORBIFALL_DAILY_PROGRESS_KEY = "orbifall_daily_progress_v1:"
 
-type DailyProgressStored = { c: number; r: number; exhausted: boolean }
+type RoundResult = { count: number; diff: number }
+
+type DailyProgressStored = {
+  c: number
+  r: number
+  exhausted: boolean
+  /** Finished rounds (count + absolute diff) so a reload restores Result/Diff/Best. */
+  results?: RoundResult[]
+}
+
+function sanitizeRoundResults(value: unknown): RoundResult[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .slice(0, GAME.maxAttempts)
+    .map(item => {
+      const r = item as Partial<RoundResult>
+      return {
+        count: Math.max(0, Math.round(Number(r.count) || 0)),
+        diff: Math.max(0, Math.round(Number(r.diff) || 0))
+      }
+    })
+    .filter(r => r.count > 0 || r.diff > 0)
+}
 
 function readDailyProgressStored(day: string): DailyProgressStored | null {
   const raw = getStorageItem(ORBIFALL_DAILY_PROGRESS_KEY + day)
@@ -317,7 +344,8 @@ function readDailyProgressStored(day: string): DailyProgressStored | null {
     return {
       c: Math.min(GAME.maxAttempts, Math.max(0, Number(j.c) || 0)),
       r: Math.min(GAME.maxAttempts, Math.max(0, Number(j.r) || 0)),
-      exhausted: j.exhausted === true
+      exhausted: j.exhausted === true,
+      results: sanitizeRoundResults(j.results)
     }
   } catch {
     return null
@@ -325,12 +353,16 @@ function readDailyProgressStored(day: string): DailyProgressStored | null {
 }
 
 function writeDailyProgressStored(day: string, st: DailyProgressStored) {
+  // Preserve previously stored round results when a quota-only update is written.
+  const existing = readDailyProgressStored(day)
+  const results = sanitizeRoundResults(st.results ?? existing?.results)
   setStorageItem(
     ORBIFALL_DAILY_PROGRESS_KEY + day,
     JSON.stringify({
       c: Math.min(GAME.maxAttempts, Math.max(0, st.c)),
       r: Math.min(GAME.maxAttempts, Math.max(0, st.r)),
-      exhausted: st.exhausted === true
+      exhausted: st.exhausted === true,
+      results
     })
   )
 }
@@ -575,6 +607,7 @@ export default function GameCanvas() {
   const firstDropOfAttemptRef = useRef(false)
   const prevGameOverRef = useRef(false)
 
+  const [christmasActive] = useState(() => isChristmasThemeActive())
   const [ballCount, setBallCount] = useState(0)
   const [running, setRunning] = useState(false)
   const [gameFinished, setGameFinished] = useState(false)
@@ -604,6 +637,19 @@ export default function GameCanvas() {
   const [stopPulse, setStopPulse] = useState(false)
   const [perfectBurstId, setPerfectBurstId] = useState(0)
   const [rewardBurstId, setRewardBurstId] = useState(0)
+  const [mode, setMode] = useState<"daily" | "practice">("daily")
+  const [practiceTarget, setPracticeTarget] = useState(() =>
+    Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
+  )
+  const [practiceResults, setPracticeResults] = useState<RoundResult[]>([])
+  const [toast, setToast] = useState<string | null>(null)
+  const toastTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dropStartedAtRef = useRef(0)
+  const showToast = (message: string) => {
+    setToast(message)
+    if (toastTimeoutRef.current) clearTimeout(toastTimeoutRef.current)
+    toastTimeoutRef.current = setTimeout(() => setToast(null), 2600)
+  }
   // Compact sizing for phones (keeps the layout balanced without scrolling).
   const isCompact = isSmallScreen
 
@@ -664,9 +710,10 @@ export default function GameCanvas() {
   const withAudioContext = (fn: (ctx: AudioContext) => void) => {
     if (typeof window === "undefined") return
     if (!soundEnabledRef.current) return
-    const AnyWindow = window as any
     if (!audioCtxRef.current) {
-      const Ctx = window.AudioContext || AnyWindow.webkitAudioContext
+      const Ctx =
+        window.AudioContext ||
+        (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
       if (!Ctx) return
       audioCtxRef.current = new Ctx()
     }
@@ -1144,12 +1191,31 @@ export default function GameCanvas() {
   }, [todayKey])
 
   /** Same local calendar as `todayKey` + countdown (next midnight) — must not be frozen from first mount. */
-  const target = useMemo(() => getDailyTarget(), [todayKey])
+  const dailyTarget = useMemo(() => getDailyTarget(), [todayKey])
+  const target = mode === "practice" ? practiceTarget : dailyTarget
   const dayNumber = useMemo(() => getDayNumber(), [todayKey])
 
   const [attempt, setAttempt] = useState(1)
   const [attemptResults, setAttemptResults] = useState<number[]>([])
+  const [roundCounts, setRoundCounts] = useState<number[]>([])
   const [bestDiff, setBestDiff] = useState<number | null>(null)
+  /** Friend challenge from a shared link (?challenge=<bestDiff>&day=<n>); no personal data. */
+  const [challenge, setChallenge] = useState<{ diff: number; day: number | null } | null>(null)
+  /** Real percentile from today's submitted results; null until loaded / not enough players. */
+  const [realPercentile, setRealPercentile] = useState<{ percentile: number; players: number } | null>(null)
+
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search)
+      const diff = Number(params.get("challenge"))
+      if (params.has("challenge") && Number.isInteger(diff) && diff >= 0 && diff <= 1000) {
+        const dayParam = Number(params.get("day"))
+        setChallenge({ diff, day: Number.isInteger(dayParam) && dayParam > 0 ? dayParam : null })
+      }
+    } catch {
+      /* malformed link — ignore */
+    }
+  }, [])
   const [stats, setStats] = useState<Stats>(() => {
     const stored = readStoredOrbifallStats()
     return (
@@ -1165,7 +1231,8 @@ export default function GameCanvas() {
     )
   })
 
-  // Before paint: restore today’s attempt slot from localStorage (survives tab close).
+  // Before paint: restore today’s attempt slot + finished rounds from localStorage
+  // (survives tab close), so Result/Diff/Best and the round list come back after reload.
   useLayoutEffect(() => {
     const stored = readDailyProgressStored(todayKey)
     if (!stored) return
@@ -1180,6 +1247,24 @@ export default function GameCanvas() {
           stored.r >= GAME.maxAttempts
       })
     )
+    const results = stored.results ?? []
+    if (results.length > 0) {
+      setAttemptResults(results.map(r => r.diff))
+      setRoundCounts(results.map(r => r.count))
+      setBestDiff(Math.min(...results.map(r => r.diff)))
+      const last = results[results.length - 1]
+      setBallCount(last.count)
+      setCountDisplay(last.count)
+      setStopDiff(last.diff)
+      setGameFinished(true)
+      setDiffRevealVisible(true)
+      if (results.length >= GAME.maxAttempts) {
+        // Restored finished game (reload / navigation back): the result
+        // dialog must not auto-open again — only the stats button opens it.
+        setStorageItem(`orbidropStatsSeen:${todayKey}`, "true")
+        setStatsAutoOpened(true)
+      }
+    }
   }, [todayKey])
 
   // All-time stats (player-stats) + today's quota/completions (peek — does not consume attempts).
@@ -1243,7 +1328,32 @@ export default function GameCanvas() {
     run()
   }, [todayKey])
 
-  const gameOver = attempt > GAME.maxAttempts
+  const dailyGameOver = attempt > GAME.maxAttempts
+  const gameOver = mode === "daily" && dailyGameOver
+
+  // Real percentile from today's results once the day is finished.
+  // Falls back to the local estimate when there are too few players.
+  useEffect(() => {
+    if (!dailyGameOver || bestDiff === null) return
+    let cancelled = false
+    fetch(
+      `/api/daily-percentile?date=${encodeURIComponent(todayKey)}&bestDiff=${bestDiff}`,
+      { credentials: "include" }
+    )
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (cancelled || !data) return
+        if (typeof data.percentile === "number" && typeof data.players === "number") {
+          setRealPercentile({ percentile: data.percentile, players: data.players })
+        }
+      })
+      .catch(() => {
+        /* offline — estimate stays */
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [dailyGameOver, bestDiff, todayKey])
 
   // When a new game finishes (gameOver flips from false -> true),
   // reset the stats-open locks so the stats can appear again.
@@ -1271,6 +1381,12 @@ export default function GameCanvas() {
     const sessionBest = Math.min(...attemptResults)
     const today = getLocalDateKey()
 
+    // Restored after reload: today's stats were already applied — don't count twice.
+    if (readStoredOrbifallStats()?.lastPlayed === today) {
+      setBestDiff(prev => (prev === null ? sessionBest : Math.min(prev, sessionBest)))
+      return
+    }
+
     setStats(prev => {
       const newStats: Stats = {
         played: prev.played + 1,
@@ -1294,6 +1410,10 @@ export default function GameCanvas() {
     })
   }, [gameOver, attemptResults])
 
+  // The finished-game dialog auto-opens only once per day, directly after
+  // the final round. A persisted "seen" flag stops it re-opening on reload,
+  // after returning from /terms or /links, or after switching modes.
+  const statsSeenKey = `orbidropStatsSeen:${todayKey}`
   useEffect(() => {
     if (
       !gameOver ||
@@ -1303,17 +1423,22 @@ export default function GameCanvas() {
       statsDismissed
     )
       return
+    if (getStorageItem(statsSeenKey) === "true") {
+      setStatsAutoOpened(true)
+      return
+    }
 
     // Give the final result/diff/reveal a moment to finish
     // before mounting the full Statistics modal.
     const delayMs = isSmallScreen ? 850 : 750
     const t = window.setTimeout(() => {
+      setStorageItem(statsSeenKey, "true")
       setStatsAutoOpened(true)
       setShowStats(true)
     }, delayMs)
 
     return () => window.clearTimeout(t)
-  }, [gameOver, bestDiff, showStats, statsAutoOpened, isSmallScreen])
+  }, [gameOver, bestDiff, showStats, statsAutoOpened, statsDismissed, isSmallScreen, statsSeenKey])
 
   useEffect(() => {
     if (!showStats) {
@@ -1636,7 +1761,8 @@ export default function GameCanvas() {
     const baseR = isSmallScreen ? Math.random() * 4.7 + 8.3 : Math.random() * 5.3 + 10
     const radius = baseR * orbRadiusScaleForTarget(target)
 
-    const baseColor = BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)]
+    const palette = isChristmasThemeActive() ? CHRISTMAS_BALL_COLORS : BALL_COLORS
+    const baseColor = palette[Math.floor(Math.random() * palette.length)]
     const brightnessDelta = Math.floor(Math.random() * 24) - 10
     const ballOpacity = 0.92 + Math.random() * 0.08
 
@@ -1754,7 +1880,8 @@ export default function GameCanvas() {
     for (let i = 0; i < n; i++) {
       const baseR = isSmallScreen ? Math.random() * 4.7 + 8.3 : Math.random() * 5.3 + 10
       const radius = baseR * orbRadiusScaleForTarget(target)
-      const baseColor = BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)]
+      const palette = isChristmasThemeActive() ? CHRISTMAS_BALL_COLORS : BALL_COLORS
+      const baseColor = palette[Math.floor(Math.random() * palette.length)]
       const brightnessDelta = Math.floor(Math.random() * 24) - 10
       const ballOpacity = 0.92 + Math.random() * 0.08
       const keyBucket = Math.max(-24, Math.min(24, Math.round(brightnessDelta / 3) * 3))
@@ -1868,9 +1995,10 @@ export default function GameCanvas() {
   const startGame = async () => {
     if (running || gameOver || isCounting || isStopping) return
     if (consumeAttemptInFlightRef.current) return
-    consumeAttemptInFlightRef.current = true
 
-    let okToStart = false
+    let okToStart = mode === "practice"
+    if (mode === "daily") {
+    consumeAttemptInFlightRef.current = true
     try {
       const res = await fetch("/api/daily-attempts", {
         method: "POST",
@@ -1936,6 +2064,7 @@ export default function GameCanvas() {
     } finally {
       consumeAttemptInFlightRef.current = false
     }
+    }
 
     if (!okToStart) return
     if (running || gameOver || isCounting || isStopping) return
@@ -1966,11 +2095,12 @@ export default function GameCanvas() {
     const earthKey = `${EARTH_DROP_KEY_PREFIX}${todayKey}`
     earthDroppedRef.current = localStorage.getItem(earthKey) === "true"
 
+    dropStartedAtRef.current = performance.now()
     setRunning(true)
 
     const spawnLoop = () => {
 
-      if ((forceEarthEveryRun || isEarthDropPlayerToday) && !earthDroppedRef.current) {
+      if (mode === "daily" && (forceEarthEveryRun || isEarthDropPlayerToday) && !earthDroppedRef.current) {
         // daily Earth orb: animate from header into glass, then spawn the physics orb
         animateEarthIntoGlass()
         earthSpawnTimeoutRef.current = setTimeout(() => {
@@ -2011,6 +2141,8 @@ export default function GameCanvas() {
 
   const stopGame = () => {
     if (isStopping || !running) return
+    // Misclick guard: ignore STOP in the first moments after DROP.
+    if (performance.now() - dropStartedAtRef.current < 400) return
 
     if (jarShakeTimeoutRef.current) {
       clearTimeout(jarShakeTimeoutRef.current)
@@ -2033,7 +2165,7 @@ export default function GameCanvas() {
     const isClose = diff > 0 && diff <= 3
     const isMedium = diff > 3 && diff <= 10
 
-    const submitAttemptPromise = fetch("/api/daily-submit-attempt", {
+    const submitAttemptPromise = mode === "practice" ? null : fetch("/api/daily-submit-attempt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -2126,11 +2258,28 @@ export default function GameCanvas() {
     const revealFn = () => {
       setGameFinished(true)
       setBallCount(finalCount)
-      setAttemptResults(prev => [...prev, diff])
-      setBestDiff(prev => (prev === null ? diff : Math.min(prev, diff)))
+      if (mode === "practice") {
+        setPracticeResults(prev => [...prev, { count: finalCount, diff }])
+      } else {
+        setAttemptResults(prev => [...prev, diff])
+        setRoundCounts(prev => [...prev, finalCount])
+        setBestDiff(prev => (prev === null ? diff : Math.min(prev, diff)))
+        // Persist finished rounds immediately so a reload restores them.
+        const stored = readDailyProgressStored(todayKey)
+        const results = [...(stored?.results ?? []), { count: finalCount, diff }].slice(
+          0,
+          GAME.maxAttempts
+        )
+        writeDailyProgressStored(todayKey, {
+          c: Math.max(stored?.c ?? 0, results.length),
+          r: Math.max(stored?.r ?? 0, results.length),
+          exhausted: results.length >= GAME.maxAttempts,
+          results
+        })
+      }
 
       // Persist this attempt + sync rounds from server (peek is source of truth for UI).
-      submitAttemptPromise?.then(async (data: any) => {
+      submitAttemptPromise?.then(async (data: { ok?: boolean; attemptsUsed?: number; bestDiff?: number | null; isDayComplete?: boolean } | null) => {
         try {
           if (data?.ok) {
             const completed = Number(data.attemptsUsed ?? 0)
@@ -2147,8 +2296,9 @@ export default function GameCanvas() {
               .catch(() => {})
 
             if (typeof data.bestDiff === "number") {
+              const submittedBest = data.bestDiff
               setBestDiff(prev =>
-                prev === null ? data.bestDiff : Math.min(prev, data.bestDiff as number)
+                prev === null ? submittedBest : Math.min(prev, submittedBest)
               )
             }
 
@@ -2413,7 +2563,9 @@ export default function GameCanvas() {
     if (!container) return
 
     container.innerHTML = ""
-    const colors = ["#16a34a", "#2a9d8f", "#e9c46a"]
+    const colors = isChristmasThemeActive()
+      ? CHRISTMAS_CONFETTI_COLORS
+      : ["#16a34a", "#2a9d8f", "#e9c46a"]
 
     const particles = 14
     for (let i = 0; i < particles; i++) {
@@ -2512,13 +2664,40 @@ export default function GameCanvas() {
     }
   }, [rewardBurstId, stopDiff])
 
+  const [shareFallbackText, setShareFallbackText] = useState<string | null>(null)
+
+  /** Last-resort copy via a temporary textarea; returns success. */
+  const copyTextFallback = (text: string): boolean => {
+    try {
+      const ta = document.createElement("textarea")
+      ta.value = text
+      ta.setAttribute("readonly", "")
+      ta.style.position = "fixed"
+      ta.style.opacity = "0"
+      document.body.appendChild(ta)
+      ta.select()
+      ta.setSelectionRange(0, text.length)
+      const ok = document.execCommand("copy")
+      ta.remove()
+      return ok
+    } catch {
+      return false
+    }
+  }
+
   const shareResult = async () => {
-    if (bestDiff === null) return
+    if (bestDiff === null) {
+      showToast("Finish today's rounds first 🎯")
+      return
+    }
+    // Immediate feedback: share/clipboard can block or fail silently in
+    // some browsers — the user must always see that the tap registered.
+    showToast("Sharing…")
 
     let text = `Orbidrop #${dayNumber}\n`
-    text += `🎯 ${target}\n\n`
+    text += `🎯 Target ${dailyTarget}\n\n`
 
-    attemptResults.forEach(diff => {
+    attemptResults.forEach((diff, i) => {
       let emoji = "🔴"
 
       if (diff === 0) emoji = "🟢"
@@ -2527,15 +2706,17 @@ export default function GameCanvas() {
       else if (diff <= 10) emoji = "🟠"
 
       const row = emoji.repeat(Math.min(diff + 1, 5))
+      const count = roundCounts[i]
+      const signed = count === undefined ? "" : ` ${count} (${count - dailyTarget >= 0 ? "+" : ""}${count - dailyTarget})`
 
-      text += row + "\n"
+      text += row + signed + "\n"
     })
 
     text += `\nBest diff: ${bestDiff}`
 
-    text += `\nCan you beat me?`
+    text += `\nCan you beat my best diff of ${bestDiff}?`
 
-    text += `\n\nPlay: https://orbidrop.com`
+    text += `\n\nPlay: https://orbidrop.com/?challenge=${bestDiff}&day=${dayNumber}`
 
     const title = `Orbidrop #${dayNumber}`
     const sharePayload: ShareData = { title, text }
@@ -2546,9 +2727,13 @@ export default function GameCanvas() {
       if (allowed) {
         try {
           await navigator.share(sharePayload)
+          showToast("Shared ✓")
           return
         } catch (e) {
-          if (e instanceof DOMException && e.name === "AbortError") return
+          if (e instanceof DOMException && e.name === "AbortError") {
+            showToast("Share cancelled")
+            return
+          }
           /* fall through to clipboard */
         }
       }
@@ -2556,15 +2741,23 @@ export default function GameCanvas() {
 
     try {
       await navigator.clipboard.writeText(text)
-      alert("Result copied! Share it with friends 🚀")
+      showToast("Result copied ✓ Share it with friends 🚀")
+      return
     } catch {
-      console.log(text)
+      /* clipboard blocked — try the textarea fallback below */
     }
+    if (copyTextFallback(text)) {
+      showToast("Result copied ✓ Share it with friends 🚀")
+      return
+    }
+    // Never fail silently: show the text so it can be copied manually.
+    setShareFallbackText(text)
+    showToast("Copy failed – copy your result below")
   }
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return
+      if (e.code !== "Space" && e.code !== "Enter") return
       if (e.repeat) return
       const el = e.target as HTMLElement
       if (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable) return
@@ -2605,10 +2798,17 @@ export default function GameCanvas() {
 
     try {
       await navigator.clipboard.writeText(text)
-      alert("Global Orb win copied — share it!")
+      showToast("Global Orb win copied ✓")
+      return
     } catch {
-      console.log(text)
+      /* fall through to fallback */
     }
+    if (copyTextFallback(text)) {
+      showToast("Global Orb win copied ✓")
+      return
+    }
+    setShareFallbackText(text)
+    showToast("Copy failed – copy your result below")
   }
 
   let percentile: number | null = null
@@ -2634,6 +2834,8 @@ export default function GameCanvas() {
     const score = 100 - statsModalBestDiff * 4
     percentile = Math.max(1, Math.min(99, Math.round(score)))
   }
+  const percentileIsReal = realPercentile !== null
+  if (percentileIsReal) percentile = realPercentile.percentile
 
   useEffect(() => {
 
@@ -2741,10 +2943,14 @@ const revealStyle = gameFinished
     (isCounting || isStopping
       ? "cursor-default bg-gradient-to-r from-slate-400 to-slate-600 text-white/90 active:scale-100 "
       : gameOver
-        ? "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
+        ? christmasActive
+          ? "bg-gradient-to-r from-[#1e6b3a] to-[#14532d] text-white ring-1 ring-[#d4a017]/60 active:scale-[0.97] hover:brightness-[1.05] "
+          : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
         : running
           ? "bg-gradient-to-r from-rose-400 to-red-600 text-white active:scale-[0.97] hover:brightness-[1.03] "
-          : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] ") +
+          : christmasActive
+            ? "bg-gradient-to-r from-[#1e6b3a] to-[#14532d] text-white ring-1 ring-[#d4a017]/60 active:scale-[0.97] hover:brightness-[1.05] "
+            : "bg-gradient-to-r from-teal-400 to-teal-600 text-white active:scale-[0.97] hover:brightness-[1.03] ") +
     (showDropPulse ? "orbifall-drop-btn-pulse " : "")
 
   const diffStatAbs =
@@ -2779,9 +2985,10 @@ const revealStyle = gameFinished
       <div
         className="relative flex w-full flex-col items-center overflow-hidden"
         style={{
-          paddingBottom: isCompact
-            ? "max(4px, var(--orbifall-game-bottom-pad, 8px))"
-            : "max(8px, var(--orbifall-game-bottom-pad, 40px))"
+          // Small gap between jar and action button only — the old
+          // --orbifall-game-bottom-pad (32–40px) added a dead bar under
+          // the jar and pushed the content past the design frame height.
+          paddingBottom: isCompact ? "6px" : "10px"
         }}
       >
 
@@ -2837,13 +3044,64 @@ const revealStyle = gameFinished
               />
             )}
             <span className="truncate tracking-tight" style={{ color: theme.text }}>
-              Orbidrop #{dayNumber}
+              {christmasActive ? "🎄 " : ""}Orbidrop #{dayNumber}
             </span>
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 max-[480px]:gap-0.5">
             <div
+              role="group"
+              aria-label="Game mode"
+              className="flex overflow-hidden rounded-full border border-black/[0.07] text-[10px] font-semibold dark:border-white/10"
+            >
+              {(["daily", "practice"] as const).map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  disabled={running || isCounting || isStopping}
+                  aria-pressed={mode === m}
+                  onClick={() => {
+                    if (mode === m) return
+                    setMode(m)
+                    setGameFinished(false)
+                    setStopDiff(null)
+                    setDiffRevealVisible(false)
+                    resetBalls()
+                    if (m === "practice") {
+                      setPracticeTarget(
+                        Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
+                      )
+                    } else {
+                      const stored = readDailyProgressStored(todayKey)
+                      const results = stored?.results ?? []
+                      if (results.length > 0) {
+                        const last = results[results.length - 1]
+                        setBallCount(last.count)
+                        setCountDisplay(last.count)
+                        setStopDiff(last.diff)
+                        setGameFinished(true)
+                        setDiffRevealVisible(true)
+                      }
+                    }
+                  }}
+                  className={
+                    "px-2 py-1 capitalize transition disabled:opacity-50 " +
+                    (mode === m
+                      ? christmasActive
+                        ? "bg-[#c1272d] text-white"
+                        : "bg-[#2a9d8f] text-white"
+                      : darkMode
+                        ? "bg-white/[0.06] text-neutral-300"
+                        : "bg-black/[0.03] text-neutral-600")
+                  }
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+            <div
               className="text-[13px] font-semibold max-[480px]:text-[12px] sm:text-sm"
               style={{ color: theme.muted }}
+              aria-label={`Day streak ${stats.streak}`}
             >
               🔥 {stats.streak}
             </div>
@@ -2898,6 +3156,21 @@ const revealStyle = gameFinished
             </button>
           </div>
         </div>
+
+        {challenge && mode === "daily" && (
+          <div
+            role="status"
+            className="w-full rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1.5 text-center text-[13px] font-semibold text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
+          >
+            {gameOver && bestDiff !== null
+              ? bestDiff < challenge.diff
+                ? `🏆 You beat the challenge: ${bestDiff} vs ${challenge.diff}`
+                : bestDiff === challenge.diff
+                  ? `🤝 Challenge tied at ${challenge.diff}`
+                  : `💪 Challenge missed: ${bestDiff} vs ${challenge.diff}`
+              : `⚔️ Friend challenge${challenge.day ? ` from Orbidrop #${challenge.day}` : ""}: beat a best diff of ${challenge.diff}!`}
+          </div>
+        )}
 
         {/* Target (primary) + Rounds (secondary) — full-width pill, tight vertical rhythm */}
         <div
@@ -2980,7 +3253,7 @@ const revealStyle = gameFinished
                   (darkMode ? "text-neutral-500" : "text-neutral-400")
                 }
               >
-                Rounds
+                {mode === "practice" ? "Practice · unlimited" : "Rounds"}
               </span>
               <div className="flex items-center justify-center gap-0.5 sm:gap-1">
                 {[1, 2, 3].map(i => {
@@ -3169,12 +3442,38 @@ const revealStyle = gameFinished
         transition: "color 180ms ease"
       }}
     >
-      {bestDiff ?? "–"}
+      {mode === "practice"
+        ? practiceResults.length > 0
+          ? Math.min(...practiceResults.map(r => r.diff))
+          : "–"
+        : bestDiff ?? "–"}
     </div>
   </div>
 
         </div>
         {/* end stats strip */}
+
+        {(mode === "practice" ? practiceResults.length > 0 : roundCounts.length > 0) && (
+          <div
+            className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-medium tabular-nums"
+            style={{ color: theme.muted }}
+            aria-label="Round results"
+          >
+            {(mode === "practice"
+              ? practiceResults.map(r => ({ count: r.count, signed: r.count - practiceTarget }))
+              : roundCounts.map(count => ({ count, signed: count - dailyTarget }))
+            ).map((r, i) => (
+              <span
+                key={i}
+                className="rounded-full border border-black/[0.06] px-2 py-0.5 dark:border-white/10"
+              >
+                R{i + 1}: {r.count} ({r.signed >= 0 ? "+" : ""}
+                {r.signed}
+                {r.signed === 0 ? " exact" : r.signed > 0 ? " over" : " under"})
+              </span>
+            ))}
+          </div>
+        )}
 
       </div>
       {/* end top control panel */}
@@ -3196,6 +3495,9 @@ const revealStyle = gameFinished
         style={{
           width: `${playfieldWidth}px`,
           height: `${playfieldHeight}px`,
+          // Never let flex shrink the jar: a shrunk jar clips the canvas
+          // and cuts off the lowest orbs / jar floor.
+          flexShrink: 0,
           marginTop: isCompact ? "0px" : "2px",
           position: "relative",
           borderRadius: "0 0 16px 16px",
@@ -3330,7 +3632,8 @@ const revealStyle = gameFinished
             }}
           />
 
-          {/* Thin base line: makes the bottom feel like a settling surface */}
+          {/* Jar floor line: clearly visible settling surface so the
+              fill height can be read against the bottom of the jar. */}
           <div
             aria-hidden="true"
             style={{
@@ -3338,10 +3641,12 @@ const revealStyle = gameFinished
               left: 0,
               right: 0,
               bottom: 0,
-              height: "3px",
-              background: darkMode ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.05)",
+              height: "4px",
+              background: darkMode
+                ? "rgba(255,255,255,0.22)"
+                : "rgba(0,0,0,0.18)",
               pointerEvents: "none",
-              zIndex: 0
+              zIndex: 3
             }}
           />
 
@@ -3392,13 +3697,14 @@ const revealStyle = gameFinished
 
         <div
           aria-hidden="true"
-          className="orbifall-target-watermark pointer-events-none absolute left-1/2 z-0"
+          className="orbifall-target-watermark pointer-events-none absolute inset-x-0 z-0 text-center tabular-nums"
           style={{
             top: "28%",
             fontSize: isCompact ? "118px" : "138px",
             color: theme.feedbackText,
             textShadow: "none",
-            letterSpacing: "-0.02em",
+            letterSpacing: "normal",
+            transform: "translateY(-50%)",
             filter: "blur(0.45px)"
           }}
         >
@@ -3435,6 +3741,10 @@ const revealStyle = gameFinished
 
         <div
           ref={sceneRef}
+          // Force the Matter canvas to fill the jar exactly (it has no
+          // inline size when devicePixelRatio is 1), so the jar floor
+          // and lowest orbs are never cut off at the canvas edge.
+          className="[&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
           style={{
             width: "100%",
             height: "100%"
@@ -3495,6 +3805,16 @@ const revealStyle = gameFinished
 
       <div className="mt-px flex w-full shrink-0 justify-center px-0.5">
       <button
+        type="button"
+        aria-label={
+          gameOver
+            ? "Share result"
+            : running
+              ? "Stop dropping orbs"
+              : mode === "practice" && gameFinished
+                ? "Next practice target"
+                : "Drop orbs"
+        }
         className={dropButtonClassName}
         onClick={() => {
           triggerActionButtonFeedback()
@@ -3504,6 +3824,14 @@ const revealStyle = gameFinished
       }
           if (running) {
             stopGame()
+          } else if (mode === "practice" && gameFinished) {
+            setPracticeTarget(
+              Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
+            )
+            setGameFinished(false)
+            setStopDiff(null)
+            setDiffRevealVisible(false)
+            resetBalls()
           } else {
             startGame()
           }
@@ -3540,7 +3868,9 @@ const revealStyle = gameFinished
             ? "STOP"
             : isStopping
               ? "STOP"
-              : "DROP"}
+              : mode === "practice" && gameFinished
+                ? "NEXT TARGET"
+                : "DROP"}
       </button>
       </div>
 
@@ -3565,6 +3895,7 @@ const revealStyle = gameFinished
             if (e.target !== e.currentTarget) return
             setShowStats(false)
             setStatsDismissed(true)
+            setStorageItem(statsSeenKey, "true")
           }}
         >
 
@@ -3589,6 +3920,7 @@ const revealStyle = gameFinished
               onClick={() => {
                 setShowStats(false)
                 setStatsDismissed(true)
+                setStorageItem(statsSeenKey, "true")
               }}
               aria-label="Close stats"
               style={{
@@ -3616,9 +3948,30 @@ const revealStyle = gameFinished
               ⭐Best diff:{" "}
               <b>{statsModalBestDiff !== null ? statsModalBestDiff : "–"}</b>
             </p>
+            {roundCounts.length > 0 && (
+              <p style={{ color: theme.modalText, fontSize: "14px" }}>
+                Today:{" "}
+                {roundCounts
+                  .map(
+                    (count, i) =>
+                      `R${i + 1} ${count} (${count - dailyTarget >= 0 ? "+" : ""}${count - dailyTarget})`
+                  )
+                  .join(" · ")}
+              </p>
+            )}
             {percentile && (
               <p style={{ color: theme.modalText }}>
                 🌍You beat <b>{percentile}%</b> of players today
+                {percentileIsReal ? ` (${realPercentile.players} players)` : ""}
+              </p>
+            )}
+            {challenge && statsModalBestDiff !== null && (
+              <p style={{ color: theme.modalText }}>
+                {statsModalBestDiff < challenge.diff
+                  ? `🏆 Challenge beaten! Your ${statsModalBestDiff} vs their ${challenge.diff}`
+                  : statsModalBestDiff === challenge.diff
+                    ? `🤝 Challenge tied at ${challenge.diff} — rematch tomorrow!`
+                    : `💪 Challenge missed: your ${statsModalBestDiff} vs their ${challenge.diff}`}
               </p>
             )}
 
@@ -3688,7 +4041,7 @@ const revealStyle = gameFinished
         ? "Collected (you)"
         : isEarthDropPlayerToday
         ? "Available for you"
-        : "Not assigned to you"}
+        : "One random player daily"}
     </div>
   </div>
 
@@ -3883,22 +4236,22 @@ const revealStyle = gameFinished
 
               <div>
                 <div style={{fontWeight:700}}>▶️ DROP</div>
-                <div>Start the flow of orbs.</div>
+                <div>Tap DROP to start the flow of orbs. No holding needed.</div>
               </div>
 
               <div>
                 <div style={{fontWeight:700}}>✋ STOP</div>
-                <div>Stop when you think you&apos;ll land on the Target.</div>
+                <div>Tap STOP when you think you&apos;ll land on the Target. Orbs already falling still count, so stop a little early.</div>
               </div>
 
               <div>
                 <div style={{fontWeight:700}}>📏 Diff</div>
-                <div>How far you are from the Target. Lower is better.</div>
+                <div>How far you are from the Target. Lower is better. + means over, − means under.</div>
               </div>
 
               <div>
                 <div style={{fontWeight:700}}>🎮 3 attempts</div>
-                <div>You get 3 tries per day. Best Diff counts.</div>
+                <div>You get 3 tries per day. Best Diff counts. Practice mode is unlimited with random targets and does not affect your streak. Keyboard: Space or Enter for DROP / STOP.</div>
               </div>
 
               <div>
@@ -3935,6 +4288,62 @@ const revealStyle = gameFinished
         </div>,
         document.body
       )}
+
+      {shareFallbackText && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-label="Copy your result"
+            className="fixed inset-0 z-[10500] flex items-center justify-center p-4"
+            style={{ background: theme.overlay }}
+            onMouseDown={e => {
+              if (e.target === e.currentTarget) setShareFallbackText(null)
+            }}
+          >
+            <div
+              className="w-full max-w-[340px] rounded-2xl p-5 text-center shadow-xl"
+              style={{ background: theme.modal, color: theme.modalText }}
+            >
+              <h2 className="m-0 text-base font-semibold">Copy your result</h2>
+              <p className="mt-2 text-sm" style={{ color: theme.modalMuted }}>
+                Automatic copying was blocked. Long-press the text to copy it.
+              </p>
+              <textarea
+                readOnly
+                value={shareFallbackText}
+                rows={8}
+                onFocus={e => e.currentTarget.select()}
+                className="mt-3 w-full rounded-xl border p-3 text-left text-sm"
+                style={{
+                  background: theme.card,
+                  color: theme.modalText,
+                  borderColor: theme.border
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShareFallbackText(null)}
+                className="mt-4 w-full rounded-xl border-0 bg-[#2a9d8f] px-4 py-2.5 font-semibold text-white"
+              >
+                Done
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {toast && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed left-1/2 z-[11000] -translate-x-1/2 rounded-full bg-neutral-900 px-4 py-2 text-sm font-semibold text-white shadow-lg dark:bg-white dark:text-neutral-900"
+            style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
+          >
+            {toast}
+          </div>,
+          document.body
+        )}
 
       {typeof document !== "undefined" &&
         createPortal(

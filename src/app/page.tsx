@@ -3,11 +3,35 @@ import Link from "next/link"
 import GameCanvasLoader from "./components/GameCanvasLoader"
 import HomeBodyScroll from "./components/HomeBodyScroll"
 import ScaleToFit from "./components/ScaleToFit"
+import { getDailyChallenge } from "@/lib/dailyChallenge"
 
-export const metadata: Metadata = {
-  alternates: {
-    canonical: "/",
-  },
+// Day number / target in the social preview must stay current.
+export const revalidate = 3600
+
+export function generateMetadata(): Metadata {
+  const { dayNumber, target } = getDailyChallenge()
+  const title = `Orbidrop #${dayNumber} – target ${target}`
+  const description = `Today's Orbidrop target is ${target} orbs. 3 tries, best diff counts. Drop, stop, and beat your friends!`
+  return {
+    title,
+    description,
+    alternates: { canonical: "/" },
+    openGraph: {
+      type: "website",
+      locale: "en_US",
+      url: "https://orbidrop.com",
+      siteName: "Orbidrop",
+      title,
+      description,
+      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: title }]
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: ["/opengraph-image"]
+    }
+  }
 }
 
 function SiteFooterLinks() {
@@ -62,7 +86,7 @@ export default function Home() {
   return (
     <main
       className={
-        "orbifall-home-shell box-border flex min-h-[100dvh] flex-col bg-neutral-50 " +
+        "orbifall-home-shell box-border flex h-[100dvh] flex-col bg-neutral-50 " +
         "pt-[env(safe-area-inset-top)] pb-[calc(22px+env(safe-area-inset-bottom))] dark:bg-neutral-950"
       }
     >
@@ -71,7 +95,7 @@ export default function Home() {
 
       <div className="flex min-h-0 flex-1 flex-col px-3">
         <div className="mx-auto flex min-h-0 w-full max-w-[420px] flex-1 flex-col gap-2">
-          <div className="relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl bg-white shadow-md dark:bg-neutral-900">
+          <div className="orbifall-game-card relative min-h-0 w-full flex-1 overflow-hidden rounded-2xl bg-white shadow-md dark:bg-neutral-900">
             <ScaleToFit>
               <GameCanvasLoader />
             </ScaleToFit>

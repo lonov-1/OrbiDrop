@@ -94,6 +94,21 @@ body {
   height: 100dvh;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
+  background: #ffffff;
+  color: #171717;
+}
+
+html[data-theme="dark"] .orbifall-legal-main {
+  background: #0f0f0f;
+  color: #e5e5e5;
+}
+
+.orbifall-legal-main a {
+  color: #1f7a6d;
+}
+
+html[data-theme="dark"] .orbifall-legal-main a {
+  color: #5eead4;
 }
 
 /* Home: locked viewport height (app-like; main fills via flex) */
@@ -191,11 +206,11 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
   0%,
   100% {
     opacity: 0.12;
-    transform: translate(-50%, -50%) scale(1);
+    transform: translateY(-50%) scale(1);
   }
   50% {
     opacity: 0.15;
-    transform: translate(-50%, -50%) scale(1.02);
+    transform: translateY(-50%) scale(1.02);
   }
 }
 
@@ -249,6 +264,177 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
   .orbifall-target-watermark,
   .orbifall-jar-idle-breathe,
   .orbifall-jar-shake-once {
+    animation: none;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Christmas theme — active through 2027-01-01 (Europe/Vienna), set   */
+/* as data-christmas="true" on <html> by the layout inline script.    */
+/* Purely additive: from 2027-01-02 none of these rules apply and     */
+/* the original design returns automatically.                         */
+/* ------------------------------------------------------------------ */
+
+/* Warm festive backdrop — light: cream with soft red/green glow */
+html[data-christmas="true"],
+html[data-christmas="true"] body {
+  background: radial-gradient(
+      circle at 15% 0%,
+      rgba(193, 39, 45, 0.1) 0%,
+      rgba(193, 39, 45, 0) 45%
+    ),
+    radial-gradient(
+      circle at 85% 0%,
+      rgba(30, 107, 58, 0.12) 0%,
+      rgba(30, 107, 58, 0) 45%
+    ),
+    linear-gradient(180deg, #fdf6ec 0%, #fbf1e2 55%, #f6e8d5 100%) !important;
+}
+
+/* Dark: deep pine green */
+html[data-christmas="true"][data-theme="dark"],
+html[data-christmas="true"][data-theme="dark"] body {
+  background: radial-gradient(
+      circle at 50% 0%,
+      rgba(212, 160, 23, 0.12) 0%,
+      rgba(212, 160, 23, 0) 50%
+    ),
+    radial-gradient(
+      circle at 10% 100%,
+      rgba(193, 39, 45, 0.14) 0%,
+      rgba(193, 39, 45, 0) 45%
+    ),
+    linear-gradient(180deg, #0c2417 0%, #081a10 60%, #051209 100%) !important;
+}
+
+html[data-christmas="true"]:has(.orbifall-home-shell),
+html[data-christmas="true"] body:has(.orbifall-home-shell) {
+  background-color: #fbf1e2 !important;
+}
+
+html[data-christmas="true"][data-theme="dark"]:has(.orbifall-home-shell),
+html[data-christmas="true"][data-theme="dark"] body:has(.orbifall-home-shell) {
+  background-color: #081a10 !important;
+}
+
+/* Game card: warm paper / pine, gold rim */
+html[data-christmas="true"] .orbifall-game-card {
+  background: linear-gradient(180deg, #fffaf1 0%, #fdf3e3 100%) !important;
+  box-shadow:
+    0 0 0 1px rgba(212, 160, 23, 0.45),
+    0 10px 30px rgba(120, 72, 20, 0.14) !important;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-game-card {
+  background: linear-gradient(180deg, #10291a 0%, #0b2013 100%) !important;
+  box-shadow:
+    0 0 0 1px rgba(212, 160, 23, 0.35),
+    0 10px 30px rgba(0, 0, 0, 0.45) !important;
+}
+
+/* String of lights along the top edge of the card */
+html[data-christmas="true"] .orbifall-game-card::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 14px;
+  right: 14px;
+  height: 10px;
+  z-index: 5;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle at 5px 5px, #e63946 3px, rgba(230, 57, 70, 0.25) 5px, transparent 6px),
+    radial-gradient(circle at 5px 5px, #d4a017 3px, rgba(212, 160, 23, 0.25) 5px, transparent 6px),
+    radial-gradient(circle at 5px 5px, #2e9e5b 3px, rgba(46, 158, 91, 0.25) 5px, transparent 6px),
+    radial-gradient(circle at 5px 5px, #f3e5c3 3px, rgba(243, 229, 195, 0.3) 5px, transparent 6px);
+  background-size: 72px 10px;
+  background-position: 0 0, 18px 0, 36px 0, 54px 0;
+  background-repeat: repeat-x;
+  animation: orbifall-christmas-twinkle 2.6s ease-in-out infinite;
+}
+
+@keyframes orbifall-christmas-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* Gentle snowfall over the page (below modals/footer, never interactive) */
+html[data-christmas="true"] body::after {
+  content: "";
+  position: fixed;
+  inset: -60px 0 0 0;
+  z-index: 30;
+  pointer-events: none;
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.95) 1.6px, transparent 2.2px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.8) 1.2px, transparent 1.8px),
+    radial-gradient(circle, rgba(255, 255, 255, 0.65) 2.2px, transparent 3px);
+  background-size: 180px 180px, 260px 260px, 340px 340px;
+  background-position: 0 -60px, 70px -120px, 130px -200px;
+  opacity: 0.5;
+  animation: orbifall-christmas-snow 14s linear infinite;
+}
+
+html[data-christmas="true"][data-theme="dark"] body::after {
+  opacity: 0.75;
+}
+
+@keyframes orbifall-christmas-snow {
+  to {
+    background-position: 24px 120px, 44px 140px, 96px 140px;
+  }
+}
+
+/* Target watermark in warm gold */
+html[data-christmas="true"] .orbifall-target-watermark {
+  color: #b8860b;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-target-watermark {
+  color: #d4a017;
+}
+
+/* DROP button idle pulse in festive gold */
+html[data-christmas="true"] .orbifall-drop-btn-pulse {
+  animation: orbifall-christmas-cta-breathe 2s ease-in-out infinite;
+}
+
+@keyframes orbifall-christmas-cta-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 10px 25px -5px rgba(212, 160, 23, 0.35),
+      0 4px 10px -4px rgba(0, 0, 0, 0.12);
+  }
+  50% {
+    box-shadow:
+      0 14px 32px -6px rgba(212, 160, 23, 0.5),
+      0 6px 14px -5px rgba(0, 0, 0, 0.14);
+  }
+}
+
+/* Legal pages stay readable, just warm-tinted */
+html[data-christmas="true"] .orbifall-legal-main {
+  background: #fdf6ec;
+}
+
+html[data-christmas="true"][data-theme="dark"] .orbifall-legal-main {
+  background: #0b2013;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-christmas="true"] body::after {
+    animation: none;
+  }
+  html[data-christmas="true"] .orbifall-game-card::before {
+    animation: none;
+  }
+  html[data-christmas="true"] .orbifall-drop-btn-pulse {
     animation: none;
   }
 }
