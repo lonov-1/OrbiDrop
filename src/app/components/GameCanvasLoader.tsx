@@ -7,7 +7,7 @@ const GameCanvas = dynamic(() => import("./GameCanvas"), {
   loading: () => (
     <div
       className="flex items-center justify-center rounded-xl border border-black/10 bg-black/[0.03] dark:border-white/10 dark:bg-white/[0.04]"
-      style={{ width: 380, height: 520 }}
+      style={{ width: "100%", height: 782 }}
       role="status"
       aria-live="polite"
       aria-label="Loading game"
