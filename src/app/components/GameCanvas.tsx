@@ -321,7 +321,7 @@ function attemptFromOfflineState(st: OfflineDaily): number {
 /** Survives tab close (unlike sessionStorage). Same device + calendar day = same quota snapshot. */
 const ORBIFALL_DAILY_PROGRESS_KEY = "orbifall_daily_progress_v1:"
 
-type RoundResult = { count: number; diff: number }
+type RoundResult = { count: number; diff: number; signed?: number }
 
 type DailyProgressStored = {
   c: number
@@ -2313,7 +2313,7 @@ export default function GameCanvas() {
       setGameFinished(true)
       setBallCount(finalCount)
       if (mode === "practice") {
-        setPracticeResults(prev => [...prev, { count: finalCount, diff }])
+        setPracticeResults(prev => [...prev, { count: finalCount, diff, signed: finalCount - target }])
       } else if (mode === "level") {
         // Purely local: record the attempt, pass within tolerance,
         // fail after LEVEL_MAX_ATTEMPTS, otherwise next attempt.
@@ -3141,38 +3141,98 @@ const revealStyle = gameFinished
       ? Math.abs(ballCount - target)
       : null
 
-  // Round-result chips: the row below the stats strip is ALWAYS rendered
-  // at a fixed height (placeholder slots for rounds not played yet), so
-  // the first result appearing cannot grow the content height. ScaleToFit
-  // derives the scale from the measured content height — a taller panel
-  // used to shrink the whole jar mid-game. Practice keeps only the last
-  // three chips so the row can never wrap and grow either.
-  const allRoundChips =
-    mode === "practice"
-      ? practiceResults.map((r, i) => ({
-          round: i + 1,
-          count: r.count,
-          signed: r.count - practiceTarget
-        }))
-      : mode === "level"
-        ? levelProgress.results.map((r, i) => ({
-            round: i + 1,
-            count: r.count,
-            signed: r.count - levelProgress.target
-          }))
-        : roundCounts.map((count, i) => ({
-            round: i + 1,
-            count,
-            signed: count - dailyTarget
-          }))
-  const roundChips = allRoundChips.slice(-3)
-  const roundChipPlaceholders =
-    roundChips.length < 3
-      ? Array.from(
-          { length: 3 - roundChips.length },
-          (_, i) => allRoundChips.length + i + 1
-        )
-      : []
+  // ONE round element for every mode: three chips that carry round
+  // number, state and result. Done chips show count + signed diff and
+  // are colour-coded by quality; the active chip is ringed (pulsing
+  // while orbs fall); upcoming rounds are dim dashed placeholders.
+  // This replaces the old duplicate displays (numbered circles in the
+  // target pill / attempt dots in the level banner + result chips).
+  // The row is ALWAYS rendered at a fixed height, so results landing
+  // in reserved slots can never grow the panel and rescale the jar.
+  type RoundSlot = {
+    round: number
+    count: number | null
+    signed: number | null
+    state: "done" | "active" | "upcoming"
+  }
+  const roundSlots: RoundSlot[] = (() => {
+    if (mode === "practice") {
+      // Unlimited: a sliding window of the last two results plus the
+      // active round (early on padded with upcoming rounds), so the
+      // active chip is always visible and the row never wraps.
+      const activeRound = practiceResults.length + 1
+      const firstRound = Math.max(1, activeRound - 2)
+      return [0, 1, 2].map(i => {
+        const round = firstRound + i
+        const result = practiceResults[round - 1]
+        if (result) {
+          return {
+            round,
+            count: result.count,
+            signed: result.signed ?? result.count - practiceTarget,
+            state: "done" as const
+          }
+        }
+        return {
+          round,
+          count: null,
+          signed: null,
+          state: round === activeRound ? ("active" as const) : ("upcoming" as const)
+        }
+      })
+    }
+    if (mode === "level") {
+      return [1, 2, 3].map(round => {
+        const result = levelProgress.results[round - 1]
+        if (result) {
+          return {
+            round,
+            count: result.count,
+            signed: result.count - levelProgress.target,
+            state: "done" as const
+          }
+        }
+        const active =
+          levelProgress.status === "playing" &&
+          round === levelProgress.attemptsUsed + 1
+        return {
+          round,
+          count: null,
+          signed: null,
+          state: active ? ("active" as const) : ("upcoming" as const)
+        }
+      })
+    }
+    return [1, 2, 3].map(round => {
+      const count = roundCounts[round - 1]
+      if (count !== undefined) {
+        return {
+          round,
+          count,
+          signed: count - dailyTarget,
+          state: "done" as const
+        }
+      }
+      const active = round === attempt && attempt <= GAME.maxAttempts && !gameOver
+      return {
+        round,
+        count: null,
+        signed: null,
+        state: active ? ("active" as const) : ("upcoming" as const)
+      }
+    })
+  })()
+  // Calm quality coding for done chips: teal = strong (within the
+  // level tolerance, or diff <= 5 elsewhere), rose = far off (> 20),
+  // neutral in between.
+  const roundSlotTone = (slot: RoundSlot) => {
+    if (slot.state !== "done" || slot.signed === null) return "neutral"
+    const abs = Math.abs(slot.signed)
+    const strongAt = mode === "level" ? levelTolerance : 5
+    if (abs <= strongAt) return "strong"
+    if (abs > 20) return "far"
+    return "neutral"
+  }
 
   const glassShadowBase = darkMode
     ? "inset 2px 0 0 rgba(255,255,255,0.06), inset -2px 0 0 rgba(255,255,255,0.06), inset 0 -1px 0 rgba(0,0,0,0.2), inset 0 -10px 14px rgba(0,0,0,0.15), 0 12px 30px rgba(0,0,0,0.22)"
@@ -3433,43 +3493,7 @@ const revealStyle = gameFinished
                 ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
                 : levelProgress.status === "failed"
                   ? `💪 Level ${levelProgress.level} missed — retry with a new target`
-                  : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)}/${LEVEL_MAX_ATTEMPTS} · best level ${levelProgress.highest}`}
-              </span>
-              {/* Attempt dots live here now — the separate target pill below
-                  duplicated level/target/attempt/best, so it is level-free. */}
-              <span
-                className="flex items-center gap-0.5"
-                role="img"
-                aria-label={`Attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)} of ${LEVEL_MAX_ATTEMPTS}`}
-              >
-                {[1, 2, 3].map(i => {
-                  const done = levelProgress.attemptsUsed >= i
-                  const active =
-                    i === levelProgress.attemptsUsed + 1 &&
-                    levelProgress.status === "playing"
-                  const showLivePulse = active && !done && running && !isCounting
-                  return (
-                    <span
-                      key={i}
-                      aria-hidden="true"
-                      className={
-                        (showLivePulse ? "orbifall-attempt--live " : "") +
-                        "flex size-[15px] shrink-0 items-center justify-center rounded-full border text-[7px] font-semibold transition-all duration-150 " +
-                        (done
-                          ? "border-transparent bg-[#2a9d8f] text-white shadow-sm"
-                          : active
-                            ? darkMode
-                              ? "border-teal-400/70 bg-teal-950/45 text-teal-100 ring-1 ring-teal-400/25"
-                              : "border-teal-600/70 bg-teal-50 text-teal-900 shadow-sm ring-1 ring-teal-600/20"
-                            : darkMode
-                              ? "border-white/10 bg-neutral-900/50 text-neutral-500"
-                              : "border-neutral-200/90 bg-white/80 text-neutral-400")
-                      }
-                    >
-                      {i}
-                    </span>
-                  )
-                })}
+                  : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · best level ${levelProgress.highest}`}
               </span>
             </div>
             {/* Progress toward the exact-hit endgame (level 23+), plus
@@ -3508,9 +3532,9 @@ const revealStyle = gameFinished
           </div>
         )}
 
-        {/* Target (primary) + Rounds (secondary) — full-width pill, tight
-            vertical rhythm. Hidden in level mode: the banner above already
-            shows level, target, tolerance, attempt and best level. */}
+        {/* Target pill — target only. Rounds live in the single chip
+            row below the stats strip. Hidden in level mode: the banner
+            above already shows level, target, tolerance and best level. */}
         {mode !== "level" && (
         <div
           className={
@@ -3584,46 +3608,6 @@ const revealStyle = gameFinished
               </span>
             </div>
 
-            {/* Secondary: rounds — minimal gap under target */}
-            <div className="flex w-full flex-col items-center gap-0 pt-0">
-              <span
-                className={
-                  "text-[7px] font-semibold uppercase leading-none tracking-[0.14em] sm:text-[8px] " +
-                  (darkMode ? "text-neutral-500" : "text-neutral-400")
-                }
-              >
-                {mode === "practice" ? "Practice · unlimited" : "Rounds"}
-              </span>
-              <div className="flex items-center justify-center gap-0.5 sm:gap-1">
-                {[1, 2, 3].map(i => {
-                  const done = attempt > i
-                  const active =
-                    i === attempt && attempt <= GAME.maxAttempts && !gameOver
-                  const showLivePulse = active && !done && running && !isCounting
-                  return (
-                    <div
-                      key={i}
-                      className={
-                        (showLivePulse ? "orbifall-attempt--live " : "") +
-                        "flex size-[15px] shrink-0 items-center justify-center rounded-full border text-[7px] font-semibold transition-all duration-150 sm:size-4 sm:text-[8px] " +
-                        (done
-                          ? "border-transparent bg-[#2a9d8f] text-white shadow-sm"
-                          : active
-                          ? darkMode
-                            ? "border-teal-400/70 bg-teal-950/45 text-teal-100 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ring-1 ring-teal-400/25"
-                            : "border-teal-600/70 bg-teal-50 text-teal-900 shadow-sm ring-1 ring-teal-600/20"
-                          : darkMode
-                          ? "border-white/10 bg-neutral-900/50 text-neutral-500"
-                          : "border-neutral-200/90 bg-white/80 text-neutral-400") +
-                        (active && !done && !showLivePulse ? " scale-105" : " scale-100")
-                      }
-                    >
-                      {i}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
           </div>
         </div>
 
@@ -3799,33 +3783,75 @@ const revealStyle = gameFinished
         </div>
         {/* end stats strip */}
 
-        {/* Fixed-height row, always present (see roundChips above):
-            results land in reserved slots instead of pushing the jar
-            smaller via a ScaleToFit rescale. */}
+        {/* The single round element (see roundSlots above): fixed-height
+            row, always present, so results land in reserved slots
+            instead of pushing the jar smaller via a ScaleToFit rescale. */}
         <div
           className="flex h-[22px] flex-nowrap items-center justify-center gap-1 overflow-hidden text-[10px] font-medium tabular-nums"
           style={{ color: theme.muted }}
-          aria-label="Round results"
+          role="list"
+          aria-label={
+            mode === "level"
+              ? "Level attempts"
+              : mode === "practice"
+                ? "Practice rounds, unlimited"
+                : "Rounds"
+          }
         >
-          {roundChips.map(r => (
-            <span
-              key={r.round}
-              className="inline-flex h-[20px] shrink-0 items-center rounded-full border border-black/[0.06] px-2 leading-none dark:border-white/10"
-            >
-              R{r.round}: {r.count} ({r.signed >= 0 ? "+" : ""}
-              {r.signed}
-              {r.signed === 0 ? " exact" : r.signed > 0 ? " over" : " under"})
-            </span>
-          ))}
-          {roundChipPlaceholders.map(round => (
-            <span
-              key={`placeholder-${round}`}
-              aria-hidden="true"
-              className="inline-flex h-[20px] shrink-0 items-center rounded-full border border-dashed border-black/[0.08] px-2 leading-none opacity-45 dark:border-white/[0.12]"
-            >
-              R{round}: –
-            </span>
-          ))}
+          {roundSlots.map(slot => {
+            const tone = roundSlotTone(slot)
+            const livePulse =
+              slot.state === "active" && running && !isCounting
+            return (
+              <span
+                key={slot.round}
+                role="listitem"
+                aria-label={
+                  slot.state === "done"
+                    ? `Round ${slot.round}: ${slot.count}, ${
+                        slot.signed === 0
+                          ? "exact"
+                          : `${Math.abs(slot.signed ?? 0)} ${
+                              (slot.signed ?? 0) > 0 ? "over" : "under"
+                            }`
+                      }`
+                    : slot.state === "active"
+                      ? `Round ${slot.round}, current`
+                      : `Round ${slot.round}, upcoming`
+                }
+                className={
+                  (livePulse ? "orbifall-attempt--live " : "") +
+                  "inline-flex h-[20px] shrink-0 items-center rounded-full border px-2 leading-none transition-colors duration-200 " +
+                  (slot.state === "done"
+                    ? tone === "strong"
+                      ? "border-teal-600/40 bg-teal-500/15 font-semibold text-teal-800 dark:border-teal-400/40 dark:bg-teal-400/15 dark:text-teal-200"
+                      : tone === "far"
+                        ? "border-rose-600/25 bg-rose-500/10 text-rose-800/80 dark:border-rose-400/25 dark:bg-rose-400/10 dark:text-rose-200/80"
+                        : "border-black/[0.06] dark:border-white/10"
+                    : slot.state === "active"
+                      ? darkMode
+                        ? "border-teal-400/70 bg-teal-950/45 font-semibold text-teal-100 ring-1 ring-teal-400/30"
+                        : "border-teal-600/70 bg-teal-50 font-semibold text-teal-900 ring-1 ring-teal-600/25"
+                      : "border-dashed border-black/[0.08] opacity-45 dark:border-white/[0.12]")
+                }
+              >
+                {slot.state === "done" ? (
+                  <>
+                    R{slot.round}: {slot.count} ({(slot.signed ?? 0) >= 0 ? "+" : ""}
+                    {slot.signed}
+                    {slot.signed === 0
+                      ? " exact"
+                      : (slot.signed ?? 0) > 0
+                        ? " over"
+                        : " under"}
+                    )
+                  </>
+                ) : (
+                  <>R{slot.round}: –</>
+                )}
+              </span>
+            )
+          })}
         </div>
 
       </div>
