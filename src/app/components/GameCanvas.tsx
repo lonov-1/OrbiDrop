@@ -3315,23 +3315,24 @@ const revealStyle = gameFinished
           style={{ color: theme.text }}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
-            {!earthCollectedToday && (
-              <span
-                ref={earthIconRef}
-                aria-hidden="true"
-                style={{
-                  width: `${EARTH_DIAMETER}px`,
-                  height: `${EARTH_DIAMETER}px`,
-                  borderRadius: "50%",
-                  display: "inline-block",
-                  flexShrink: 0,
-                  backgroundImage: `url("${EARTH_TEXTURE_DATA_URI}")`,
-                  backgroundSize: "cover",
-                  boxShadow: "0 2px 6px rgba(0,0,0,0.22), inset -2px -3px 4px rgba(0,0,0,0.28)",
-                  border: "1px solid rgba(255,255,255,0.55)"
-                }}
-              />
-            )}
+            {/* Slot always reserved: collecting the earth must not shift
+                the title (or anything else) sideways. */}
+            <span
+              ref={earthIconRef}
+              aria-hidden="true"
+              style={{
+                width: `${EARTH_DIAMETER}px`,
+                height: `${EARTH_DIAMETER}px`,
+                borderRadius: "50%",
+                display: "inline-block",
+                flexShrink: 0,
+                visibility: earthCollectedToday ? "hidden" : "visible",
+                backgroundImage: `url("${EARTH_TEXTURE_DATA_URI}")`,
+                backgroundSize: "cover",
+                boxShadow: "0 2px 6px rgba(0,0,0,0.22), inset -2px -3px 4px rgba(0,0,0,0.28)",
+                border: "1px solid rgba(255,255,255,0.55)"
+              }}
+            />
             <span className="truncate tracking-tight" style={{ color: theme.text }}>
               {christmasActive ? "🎄 " : ""}Orbidrop #{dayNumber}
             </span>
@@ -3405,33 +3406,37 @@ const revealStyle = gameFinished
             >
               🔥 {stats.streak}
             </div>
-            {gameOver && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStatsDismissed(false)
-                  setStatsAutoOpened(true)
-                  setShowStats(true)
-                }}
-                aria-label="Show your stats"
-                style={{
-                  width: isCompact ? "32px" : "28px",
-                  height: isCompact ? "32px" : "28px",
-                  borderRadius: "999px",
-                  border: "none",
-                  background: darkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: isCompact ? "15px" : "14px",
-                  cursor: "pointer",
-                  color: theme.muted,
-                  boxShadow: "none"
-                }}
-              >
-                📊
-              </button>
-            )}
+            {/* Slot always reserved (invisible until game over) so the
+                header never shifts when the stats button appears. */}
+            <button
+              type="button"
+              disabled={!gameOver}
+              tabIndex={gameOver ? undefined : -1}
+              aria-hidden={!gameOver}
+              onClick={() => {
+                setStatsDismissed(false)
+                setStatsAutoOpened(true)
+                setShowStats(true)
+              }}
+              aria-label="Show your stats"
+              style={{
+                width: isCompact ? "32px" : "28px",
+                height: isCompact ? "32px" : "28px",
+                borderRadius: "999px",
+                border: "none",
+                background: darkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: isCompact ? "15px" : "14px",
+                cursor: gameOver ? "pointer" : "default",
+                color: theme.muted,
+                boxShadow: "none",
+                visibility: gameOver ? "visible" : "hidden"
+              }}
+            >
+              📊
+            </button>
             <button
               type="button"
               onClick={() => setShowRules(true)}
@@ -3457,10 +3462,16 @@ const revealStyle = gameFinished
           </div>
         </div>
 
-        {challenge && mode === "daily" && (
+        {/* ONE fixed-height slot for the mode banner in every mode:
+            level banner, friend-challenge banner or target pill.
+            Identical reserved height in Daily/Practice/Level (and with
+            a challenge link), so ScaleToFit never rescales the jar
+            when switching modes or when banner text changes. */}
+        <div className="h-[50px] w-full shrink-0 max-[480px]:h-[46px] sm:h-[54px]">
+        {challenge && mode === "daily" ? (
           <div
             role="status"
-            className="flex min-h-[32px] w-full items-center justify-center rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1.5 text-center text-[13px] font-semibold text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
+            className="flex h-full w-full items-center justify-center rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1 text-center text-[13px] font-semibold leading-tight text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
           >
             {gameOver && bestDiff !== null
               ? bestDiff < challenge.diff
@@ -3468,16 +3479,16 @@ const revealStyle = gameFinished
                 : bestDiff === challenge.diff
                   ? `🤝 Challenge tied at ${challenge.diff}`
                   : `💪 Challenge missed: ${bestDiff} vs ${challenge.diff}`
-              : `⚔️ Friend challenge${challenge.day ? ` from Orbidrop #${challenge.day}` : ""}: beat a best diff of ${challenge.diff}!`}
+              : `⚔️ Friend challenge${challenge.day ? ` #${challenge.day}` : ""}: beat diff ${challenge.diff} · target ${target}`}
           </div>
-        )}
+        ) : null}
 
         {mode === "level" && (
           <div
             role="status"
             aria-live="polite"
             className={
-              "w-full rounded-xl border px-3 py-1.5 text-center text-[13px] font-semibold shadow-sm " +
+              "flex h-full w-full flex-col justify-center rounded-xl border px-3 py-1 text-center text-[13px] font-semibold shadow-sm " +
               (levelProgress.status === "passed"
                 ? "border-emerald-600/30 bg-emerald-50 text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-950/50 dark:text-emerald-100"
                 : levelProgress.status === "failed"
@@ -3487,58 +3498,63 @@ const revealStyle = gameFinished
                     : "border-teal-600/30 bg-teal-50 text-teal-900 dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100")
             }
           >
-            <div className="flex min-h-[20px] flex-wrap items-center justify-center gap-x-2 gap-y-1">
-              <span>
+            {/* Fixed-height, single-line rows: passed/failed/playing
+                text swaps can never wrap and grow the banner. */}
+            <div className="flex h-[18px] items-center justify-center overflow-hidden text-ellipsis whitespace-nowrap leading-[18px]">
+              <span className="overflow-hidden text-ellipsis whitespace-nowrap">
               {levelProgress.status === "passed"
-                ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
+                ? `🎉 Level ${levelProgress.level} cleared! Next: within ${toleranceForLevel(levelProgress.level + 1) === 0 ? "exact" : `±${toleranceForLevel(levelProgress.level + 1)}`}`
                 : levelProgress.status === "failed"
-                  ? `💪 Level ${levelProgress.level} missed — retry with a new target`
-                  : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · best level ${levelProgress.highest}`}
+                  ? `💪 Level ${levelProgress.level} missed — retry, new target`
+                  : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · best ${levelProgress.highest}`}
               </span>
             </div>
-            {/* Progress toward the exact-hit endgame (level 23+), plus
-                what gets harder next. */}
-            <div
-              aria-hidden="true"
-              className="mx-auto mt-1.5 h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-black/10 dark:bg-white/15"
-            >
+            {/* Progress toward the exact-hit endgame (level 23+) and
+                what gets harder next, in one fixed-height row. */}
+            <div className="mt-1 flex h-[14px] items-center gap-2">
               <div
-                className={
-                  "h-full rounded-full transition-[width] duration-500 " +
-                  (christmasActive
-                    ? "bg-gradient-to-r from-[#1e6b3a] via-[#d4a017] to-[#c1272d]"
-                    : "bg-gradient-to-r from-[#2a9d8f] to-[#e9c46a]")
-                }
-                style={{
-                  width: `${Math.min(100, Math.round((levelProgress.level / 23) * 100))}%`
-                }}
-              />
-            </div>
-            <div className="mt-1 text-[11px] font-medium opacity-75">
-              {levelTolerance === 0
-                ? "Exact hits from here — orbs keep getting faster"
-                : (() => {
-                    let nextLevel = levelProgress.level + 1
-                    while (
-                      nextLevel <= 23 &&
-                      toleranceForLevel(nextLevel) === levelTolerance
-                    ) {
-                      nextLevel++
-                    }
-                    const nextTol = toleranceForLevel(nextLevel)
-                    return `Next: ${nextTol === 0 ? "exact hits" : `±${nextTol}`} from level ${nextLevel} · orbs get faster each level`
-                  })()}
+                aria-hidden="true"
+                className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-black/10 dark:bg-white/15"
+              >
+                <div
+                  className={
+                    "h-full rounded-full transition-[width] duration-500 " +
+                    (christmasActive
+                      ? "bg-gradient-to-r from-[#1e6b3a] via-[#d4a017] to-[#c1272d]"
+                      : "bg-gradient-to-r from-[#2a9d8f] to-[#e9c46a]")
+                  }
+                  style={{
+                    width: `${Math.min(100, Math.round((levelProgress.level / 23) * 100))}%`
+                  }}
+                />
+              </div>
+              <div className="shrink-0 whitespace-nowrap text-[10px] font-medium leading-none opacity-75">
+                {levelTolerance === 0
+                  ? "Exact hits · orbs get faster"
+                  : (() => {
+                      let nextLevel = levelProgress.level + 1
+                      while (
+                        nextLevel <= 23 &&
+                        toleranceForLevel(nextLevel) === levelTolerance
+                      ) {
+                        nextLevel++
+                      }
+                      const nextTol = toleranceForLevel(nextLevel)
+                      return `Next: ${nextTol === 0 ? "exact" : `±${nextTol}`} at level ${nextLevel}`
+                    })()}
+              </div>
             </div>
           </div>
         )}
 
         {/* Target pill — target only. Rounds live in the single chip
-            row below the stats strip. Hidden in level mode: the banner
-            above already shows level, target, tolerance and best level. */}
-        {mode !== "level" && (
+            row below the stats strip. Hidden in level mode (banner
+            shows level/target/tolerance) and during a friend
+            challenge (challenge banner shows diff + target). */}
+        {mode !== "level" && !(challenge && mode === "daily") && (
         <div
           className={
-            "w-full rounded-xl border border-black/[0.06] bg-white/90 px-1.5 py-1.5 shadow-sm sm:px-2 sm:py-1.5 dark:border-white/10 dark:bg-black/25"
+            "flex h-full w-full flex-col justify-center rounded-xl border border-black/[0.06] bg-white/90 px-1.5 py-1.5 shadow-sm sm:px-2 sm:py-1.5 dark:border-white/10 dark:bg-black/25"
           }
         >
           <div className="flex w-full flex-col items-center gap-0.5">
@@ -3612,6 +3628,8 @@ const revealStyle = gameFinished
         </div>
 
         )}
+        </div>
+        {/* end fixed-height mode banner slot */}
 
         {/* Stats — equal thirds, tight to rounds */}
         <div
