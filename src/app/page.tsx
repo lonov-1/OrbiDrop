@@ -43,11 +43,11 @@ function SiteFooterLinks() {
 
   return (
     <footer
-      className="pointer-events-none fixed bottom-0 left-0 right-0 z-[1200] flex justify-center pb-[env(safe-area-inset-bottom)]"
+      className="mt-2 flex shrink-0 justify-center"
       role="contentinfo"
     >
       <nav
-        className="pointer-events-auto flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-px border-t border-black/[0.05] bg-white/80 px-2 py-1 text-center text-[10px] font-normal text-gray-400 opacity-60 shadow-sm backdrop-blur-sm dark:border-white/[0.06] dark:bg-neutral-950/85 dark:text-neutral-500 dark:opacity-70"
+        className="flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-px border-t border-black/[0.05] bg-white/80 px-2 py-1 text-center text-[10px] font-normal text-gray-400 opacity-60 shadow-sm backdrop-blur-sm dark:border-white/[0.06] dark:bg-neutral-950/85 dark:text-neutral-500 dark:opacity-70"
         aria-label="Site links"
       >
         <Link
@@ -87,7 +87,7 @@ export default function Home() {
     <main
       className={
         "orbifall-home-shell box-border flex h-[100dvh] flex-col bg-neutral-50 " +
-        "pt-[env(safe-area-inset-top)] pb-[calc(22px+env(safe-area-inset-bottom))] dark:bg-neutral-950"
+        "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] dark:bg-neutral-950"
       }
     >
       <HomeBodyScroll />

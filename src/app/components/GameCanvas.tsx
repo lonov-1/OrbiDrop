@@ -4103,11 +4103,16 @@ const revealStyle = gameFinished
             display:"flex",
             alignItems:"flex-start",
             justifyContent:"center",
-            // Result box sits noticeably higher than before (was
-            // 16/18vh, which read as too low on tall phones).
+            // Result box sits high on tall phones, but the top offset is
+            // capped on short screens so the whole endcard (with all
+            // stats) always fits above the bottom edge / safe area.
             paddingTop: isSmallScreen
-              ? "calc(9vh + env(safe-area-inset-top))"
-              : "calc(11vh + env(safe-area-inset-top))",
+              ? "calc(clamp(12px, 9dvh, 72px) + env(safe-area-inset-top))"
+              : "calc(clamp(16px, 11dvh, 96px) + env(safe-area-inset-top))",
+            paddingRight:"calc(12px + env(safe-area-inset-right))",
+            paddingBottom:"calc(16px + env(safe-area-inset-bottom))",
+            paddingLeft:"calc(12px + env(safe-area-inset-left))",
+            boxSizing:"border-box",
             zIndex:10000
           }}
           onMouseDown={(e) => {
@@ -4125,7 +4130,14 @@ const revealStyle = gameFinished
               padding:"26px 26px 24px",
               borderRadius:"16px",
               textAlign:"center",
-              width:"340px",
+              width:"min(340px, 100%)",
+              maxHeight: isSmallScreen
+                ? "calc(100dvh - clamp(12px, 9dvh, 72px) - env(safe-area-inset-top) - 16px - env(safe-area-inset-bottom))"
+                : "calc(100dvh - clamp(16px, 11dvh, 96px) - env(safe-area-inset-top) - 16px - env(safe-area-inset-bottom))",
+              overflowY:"auto",
+              overscrollBehavior:"contain",
+              WebkitOverflowScrolling:"touch",
+              boxSizing:"border-box",
               boxShadow: darkMode ? "0 15px 50px rgba(0,0,0,0.6)" : "0 15px 50px rgba(0,0,0,0.35)",
               position:"relative",
               opacity: statsPopUpReady ? 1 : 0,
