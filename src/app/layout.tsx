@@ -130,7 +130,7 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className="dark" suppressHydrationWarning>
       <head>
         <script
           type="application/ld+json"
@@ -138,9 +138,12 @@ export default function RootLayout({
             __html: JSON.stringify(structuredDataJsonLd),
           }}
         />
+        {/* Dark mode is the default for everyone, regardless of the system
+            setting; only a manually stored "light" choice opts out. Runs
+            before first paint so there is no flash of the wrong theme. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var t=localStorage.getItem("orbifallDarkMode");var d=window.matchMedia("(prefers-color-scheme:dark)").matches;var dark=t==="dark"||(t!=="light"&&d);document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("dark",dark);try{var today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Vienna",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(today>="2026-12-01"&&today<="2027-01-01"){document.documentElement.dataset.christmas="true";}}catch(e){}})();`,
+            __html: `(function(){var t=null;try{t=localStorage.getItem("orbifallDarkMode");}catch(e){}var dark=t!=="light";document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";try{var today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Vienna",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(today>="2026-12-01"&&today<="2027-01-01"){document.documentElement.dataset.christmas="true";}}catch(e){}})();`,
           }}
         />
       </head>

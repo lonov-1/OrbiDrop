@@ -697,8 +697,10 @@ export default function GameCanvas() {
   soundEnabledRef.current = soundEnabled
 
   const [darkMode, setDarkMode] = useState(() => {
-    if (typeof document === "undefined") return false
-    return document.documentElement.dataset.theme === "dark"
+    // Dark is the default; the layout script has already resolved any
+    // stored manual choice into data-theme before first paint.
+    if (typeof document === "undefined") return true
+    return document.documentElement.dataset.theme !== "light"
   })
 
   const [actionButtonPressed, setActionButtonPressed] = useState(false)
@@ -781,6 +783,7 @@ export default function GameCanvas() {
     const theme = darkMode ? "dark" : "light"
     document.documentElement.dataset.theme = theme
     document.documentElement.classList.toggle("dark", darkMode)
+    document.documentElement.style.colorScheme = theme
     try {
       setStorageItem("orbifallDarkMode", theme)
     } catch {}
