@@ -9,6 +9,15 @@ import {
   isChristmasThemeActive
 } from "@/lib/christmasTheme"
 import {
+  LEVEL_MAX_ATTEMPTS,
+  LEVEL_STORAGE_KEY,
+  freshLevelProgress,
+  parseLevelProgress,
+  spawnSpeedFactorForLevel,
+  toleranceForLevel,
+  type LevelProgress
+} from "@/lib/levelMode"
+import {
   runCountUp,
   runImpactScale,
   runDiffReveal,
@@ -637,7 +646,20 @@ export default function GameCanvas() {
   const [stopPulse, setStopPulse] = useState(false)
   const [perfectBurstId, setPerfectBurstId] = useState(0)
   const [rewardBurstId, setRewardBurstId] = useState(0)
-  const [mode, setMode] = useState<"daily" | "practice">("daily")
+  const [mode, setMode] = useState<"daily" | "practice" | "level">("daily")
+  const [levelProgress, setLevelProgress] = useState<LevelProgress>(() => {
+    const stored = parseLevelProgress(getStorageItem(LEVEL_STORAGE_KEY))
+    if (stored) return stored
+    const fresh = freshLevelProgress(1, 1)
+    // Persist immediately so the first level target survives a reload.
+    setStorageItem(LEVEL_STORAGE_KEY, JSON.stringify(fresh))
+    return fresh
+  })
+  const updateLevelProgress = (next: LevelProgress) => {
+    setLevelProgress(next)
+    setStorageItem(LEVEL_STORAGE_KEY, JSON.stringify(next))
+  }
+  const levelTolerance = toleranceForLevel(levelProgress.level)
   const [practiceTarget, setPracticeTarget] = useState(() =>
     Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
   )
@@ -1192,7 +1214,8 @@ export default function GameCanvas() {
 
   /** Same local calendar as `todayKey` + countdown (next midnight) — must not be frozen from first mount. */
   const dailyTarget = useMemo(() => getDailyTarget(), [todayKey])
-  const target = mode === "practice" ? practiceTarget : dailyTarget
+  const target =
+    mode === "practice" ? practiceTarget : mode === "level" ? levelProgress.target : dailyTarget
   const dayNumber = useMemo(() => getDayNumber(), [todayKey])
 
   const [attempt, setAttempt] = useState(1)
@@ -1994,11 +2017,26 @@ export default function GameCanvas() {
 
   }
 
+  /** Level passed → next level; level failed → same level, new target. */
+  const advanceOrRetryLevel = () => {
+    const nextLevel =
+      levelProgress.status === "passed" ? levelProgress.level + 1 : levelProgress.level
+    updateLevelProgress(freshLevelProgress(nextLevel, levelProgress.highest))
+    setGameFinished(false)
+    setStopDiff(null)
+    setDiffRevealVisible(false)
+    setBallCount(0)
+    setCountDisplay(0)
+    resetBalls()
+  }
+
   const startGame = async () => {
     if (running || gameOver || isCounting || isStopping) return
     if (consumeAttemptInFlightRef.current) return
+    // Level passed/failed: the main button advances/retries instead of dropping.
+    if (mode === "level" && levelProgress.status !== "playing") return
 
-    let okToStart = mode === "practice"
+    let okToStart = mode !== "daily"
     if (mode === "daily") {
     consumeAttemptInFlightRef.current = true
     try {
@@ -2128,9 +2166,11 @@ export default function GameCanvas() {
 
       const baseSpeed = Math.max(80, 220 - target)
       const speedRel = dropSpawnSpeedRelForTarget(target)
+      const levelSpeedFactor =
+        mode === "level" ? spawnSpeedFactorForLevel(levelProgress.level) : 1
       const randomDelay = Math.max(
         8,
-        Math.floor(((Math.random() * baseSpeed + 80) / speedRel) * 0.8)
+        Math.floor(((Math.random() * baseSpeed + 80) / speedRel / levelSpeedFactor) * 0.8)
       )
 
       intervalRef.current = setTimeout(spawnLoop, randomDelay)
@@ -2167,7 +2207,7 @@ export default function GameCanvas() {
     const isClose = diff > 0 && diff <= 3
     const isMedium = diff > 3 && diff <= 10
 
-    const submitAttemptPromise = mode === "practice" ? null : fetch("/api/daily-submit-attempt", {
+    const submitAttemptPromise = mode !== "daily" ? null : fetch("/api/daily-submit-attempt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
@@ -2262,6 +2302,22 @@ export default function GameCanvas() {
       setBallCount(finalCount)
       if (mode === "practice") {
         setPracticeResults(prev => [...prev, { count: finalCount, diff }])
+      } else if (mode === "level") {
+        // Purely local: record the attempt, pass within tolerance,
+        // fail after LEVEL_MAX_ATTEMPTS, otherwise next attempt.
+        const attemptsUsed = levelProgress.attemptsUsed + 1
+        const passed = diff <= levelTolerance
+        updateLevelProgress({
+          ...levelProgress,
+          attemptsUsed,
+          results: [...levelProgress.results, { count: finalCount, diff }],
+          status: passed ? "passed" : attemptsUsed >= LEVEL_MAX_ATTEMPTS ? "failed" : "playing"
+        })
+        if (passed) {
+          showToast(`🎉 Level ${levelProgress.level} cleared!`)
+        } else if (attemptsUsed >= LEVEL_MAX_ATTEMPTS) {
+          showToast(`💪 Level ${levelProgress.level} missed — retry with a new target`)
+        }
       } else {
         setAttemptResults(prev => [...prev, diff])
         setRoundCounts(prev => [...prev, finalCount])
@@ -2848,6 +2904,8 @@ export default function GameCanvas() {
         return
       }
       if (running) stopGame()
+      else if (mode === "level" && gameFinished && levelProgress.status !== "playing")
+        advanceOrRetryLevel()
       else startGame()
     }
     window.addEventListener("keydown", onKeyDown)
@@ -2855,6 +2913,9 @@ export default function GameCanvas() {
   }, [
     gameOver,
     running,
+    mode,
+    gameFinished,
+    levelProgress,
     isCounting,
     isStopping,
     isSmallScreen,
@@ -3132,7 +3193,7 @@ const revealStyle = gameFinished
               aria-label="Game mode"
               className="flex overflow-hidden rounded-full border border-black/[0.07] text-[10px] font-semibold dark:border-white/10"
             >
-              {(["daily", "practice"] as const).map(m => (
+              {(["daily", "practice", "level"] as const).map(m => (
                 <button
                   key={m}
                   type="button"
@@ -3149,6 +3210,16 @@ const revealStyle = gameFinished
                       setPracticeTarget(
                         Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
                       )
+                    } else if (m === "level") {
+                      // Restore the level display: last result + button state.
+                      const last = levelProgress.results[levelProgress.results.length - 1]
+                      if (last) {
+                        setBallCount(last.count)
+                        setCountDisplay(last.count)
+                        setStopDiff(last.diff)
+                        setDiffRevealVisible(true)
+                      }
+                      setGameFinished(levelProgress.status !== "playing" || !!last)
                     } else {
                       const stored = readDailyProgressStored(todayKey)
                       const results = stored?.results ?? []
@@ -3251,6 +3322,29 @@ const revealStyle = gameFinished
           </div>
         )}
 
+        {mode === "level" && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={
+              "w-full rounded-xl border px-3 py-1.5 text-center text-[13px] font-semibold shadow-sm " +
+              (levelProgress.status === "passed"
+                ? "border-emerald-600/30 bg-emerald-50 text-emerald-900 dark:border-emerald-400/30 dark:bg-emerald-950/50 dark:text-emerald-100"
+                : levelProgress.status === "failed"
+                  ? "border-red-600/30 bg-red-50 text-red-900 dark:border-red-400/30 dark:bg-red-950/50 dark:text-red-100"
+                  : christmasActive
+                    ? "border-[#c1272d]/30 bg-[#c1272d]/10 text-neutral-900 dark:text-neutral-100"
+                    : "border-teal-600/30 bg-teal-50 text-teal-900 dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100")
+            }
+          >
+            {levelProgress.status === "passed"
+              ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
+              : levelProgress.status === "failed"
+                ? `💪 Level ${levelProgress.level} missed — retry with a new target`
+                : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)}/${LEVEL_MAX_ATTEMPTS} · best level ${levelProgress.highest}`}
+          </div>
+        )}
+
         {/* Target (primary) + Rounds (secondary) — full-width pill, tight vertical rhythm */}
         <div
           className={
@@ -3316,10 +3410,12 @@ const revealStyle = gameFinished
                     "text-[0.72em] font-medium leading-none text-gray-500 dark:text-neutral-400"
                   }
                 >
-                  Target
+                  {mode === "level" ? `Level ${levelProgress.level} · hit` : "Target"}
                 </span>
                 <span className="font-semibold tabular-nums leading-none text-gray-900 dark:text-neutral-100">
-                  {target}
+                  {mode === "level"
+                    ? `${target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`}`
+                    : target}
                 </span>
               </span>
             </div>
@@ -3332,12 +3428,21 @@ const revealStyle = gameFinished
                   (darkMode ? "text-neutral-500" : "text-neutral-400")
                 }
               >
-                {mode === "practice" ? "Practice · unlimited" : "Rounds"}
+                {mode === "practice"
+                  ? "Practice · unlimited"
+                  : mode === "level"
+                    ? `Level attempts · best level ${levelProgress.highest}`
+                    : "Rounds"}
               </span>
               <div className="flex items-center justify-center gap-0.5 sm:gap-1">
                 {[1, 2, 3].map(i => {
-                  const done = attempt > i
-                  const active = i === attempt && attempt <= GAME.maxAttempts && !gameOver
+                  const done =
+                    mode === "level" ? levelProgress.attemptsUsed >= i : attempt > i
+                  const active =
+                    mode === "level"
+                      ? i === levelProgress.attemptsUsed + 1 &&
+                        levelProgress.status === "playing"
+                      : i === attempt && attempt <= GAME.maxAttempts && !gameOver
                   const showLivePulse = active && !done && running && !isCounting
                   return (
                     <div
@@ -3510,29 +3615,37 @@ const revealStyle = gameFinished
     }}
   >
     <div className="text-[10px] font-medium leading-none text-gray-500 max-[480px]:text-[9px] dark:text-neutral-400 sm:text-[11px]">
-      Best
+      {mode === "level" ? "Tolerance" : "Best"}
     </div>
     <div
       className="text-base font-semibold tabular-nums leading-none sm:text-[17px]"
       style={{
-        color: hasBestNumber
+        color: mode !== "level" && hasBestNumber
           ? bestNumberColor
           : undefined,
         transition: "color 180ms ease"
       }}
     >
-      {mode === "practice"
-        ? practiceResults.length > 0
-          ? Math.min(...practiceResults.map(r => r.diff))
-          : "–"
-        : bestDiff ?? "–"}
+      {mode === "level"
+        ? levelTolerance === 0
+          ? "exact"
+          : `±${levelTolerance}`
+        : mode === "practice"
+          ? practiceResults.length > 0
+            ? Math.min(...practiceResults.map(r => r.diff))
+            : "–"
+          : bestDiff ?? "–"}
     </div>
   </div>
 
         </div>
         {/* end stats strip */}
 
-        {(mode === "practice" ? practiceResults.length > 0 : roundCounts.length > 0) && (
+        {(mode === "practice"
+          ? practiceResults.length > 0
+          : mode === "level"
+            ? levelProgress.results.length > 0
+            : roundCounts.length > 0) && (
           <div
             className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-medium tabular-nums"
             style={{ color: theme.muted }}
@@ -3540,7 +3653,12 @@ const revealStyle = gameFinished
           >
             {(mode === "practice"
               ? practiceResults.map(r => ({ count: r.count, signed: r.count - practiceTarget }))
-              : roundCounts.map(count => ({ count, signed: count - dailyTarget }))
+              : mode === "level"
+                ? levelProgress.results.map(r => ({
+                    count: r.count,
+                    signed: r.count - levelProgress.target
+                  }))
+                : roundCounts.map(count => ({ count, signed: count - dailyTarget }))
             ).map((r, i) => (
               <span
                 key={i}
@@ -3902,7 +4020,11 @@ const revealStyle = gameFinished
               ? "Stop dropping orbs"
               : mode === "practice" && gameFinished
                 ? "Next practice target"
-                : "Drop orbs"
+                : mode === "level" && levelProgress.status === "passed"
+                  ? "Next level"
+                  : mode === "level" && levelProgress.status === "failed"
+                    ? "Retry level"
+                    : "Drop orbs"
         }
         className={dropButtonClassName}
         onClick={() => {
@@ -3913,6 +4035,8 @@ const revealStyle = gameFinished
       }
           if (running) {
             stopGame()
+          } else if (mode === "level" && levelProgress.status !== "playing") {
+            advanceOrRetryLevel()
           } else if (mode === "practice" && gameFinished) {
             setPracticeTarget(
               Math.floor(Math.random() * GAME.targetRange) + GAME.minTarget
@@ -3959,7 +4083,11 @@ const revealStyle = gameFinished
               ? "STOP"
               : mode === "practice" && gameFinished
                 ? "NEXT TARGET"
-                : "DROP"}
+                : mode === "level" && levelProgress.status === "passed"
+                  ? "NEXT LEVEL"
+                  : mode === "level" && levelProgress.status === "failed"
+                    ? "RETRY LEVEL"
+                    : "DROP"}
       </button>
       </div>
 
@@ -4370,6 +4498,11 @@ const revealStyle = gameFinished
               <div>
                 <div style={{fontWeight:700}}>🎮 3 attempts</div>
                 <div>You get 3 tries per day. Best Diff counts. Practice mode is unlimited with random targets and does not affect your streak. Keyboard: Space or Enter for DROP / STOP.</div>
+              </div>
+
+              <div>
+                <div style={{fontWeight:700}}>🏆 Level mode</div>
+                <div>Hit the target within the tolerance (starts at ±10, gets tighter every few levels, exact from level 23). You have 3 attempts per level — clear it to advance, fail and you retry the same level with a new target. Targets grow and orbs fall faster as you climb. Progress is saved on this device.</div>
               </div>
 
               <div>
