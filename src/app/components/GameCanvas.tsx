@@ -3122,7 +3122,7 @@ const revealStyle = gameFinished
     !running && !gameOver && !isCounting && !isStopping
 
   const dropButtonClassName =
-    "w-full max-w-full rounded-3xl py-6 text-xl font-semibold shadow-lg transition duration-200 ease-out will-change-transform touch-manipulation " +
+    "h-[76px] w-full max-w-full shrink-0 rounded-3xl py-6 text-xl font-semibold leading-none shadow-lg transition duration-200 ease-out will-change-transform touch-manipulation " +
     (isCounting || isStopping
       ? "cursor-default bg-gradient-to-r from-slate-400 to-slate-600 text-white/90 active:scale-100 "
       : gameOver
@@ -3260,24 +3260,27 @@ const revealStyle = gameFinished
 
     <div
       ref={shakeRef}
-      className="flex min-h-0 w-full max-w-[420px] flex-col items-center max-[480px]:px-0.5"
+      className="flex h-[782px] w-full max-w-[420px] shrink-0 flex-col items-center px-0.5"
       style={{
         position:"relative",
         zIndex:0,
         width:"100%",
         maxWidth:"100%",
-        padding: isCompact ? "2px 4px 0" : "0",
-        touchAction: isCompact ? "manipulation" : undefined,
-        overflow: isCompact ? "hidden" : undefined
+        // Fixed design-frame height (782px): identical in every mode
+        // and state, so ScaleToFit scale and jar position never change
+        // when banners, chips or results appear.
+        padding: "2px 2px 0",
+        touchAction: "manipulation",
+        overflow: "hidden"
       }}
     >
       <div
-        className="relative flex w-full flex-col items-center overflow-hidden"
+        className="relative flex w-full shrink-0 flex-col items-center overflow-hidden"
         style={{
           // Small gap between jar and action button only — the old
           // --orbifall-game-bottom-pad (32–40px) added a dead bar under
           // the jar and pushed the content past the design frame height.
-          paddingBottom: isCompact ? "6px" : "10px"
+          paddingBottom: "6px"
         }}
       >
 
@@ -3306,15 +3309,15 @@ const revealStyle = gameFinished
       {/* Top chrome — compact app-style header */}
       <div
         className={
-          "mx-auto mb-1 flex w-full max-w-md flex-col gap-2 rounded-xl border border-black/[0.06] bg-white/80 p-2 shadow-sm backdrop-blur-md max-[480px]:mb-0 max-[480px]:gap-1.5 max-[480px]:p-1.5 dark:border-white/[0.08] dark:bg-neutral-900/80 sm:mb-1.5 sm:gap-2 sm:p-2.5"
+          "mx-auto mb-0 flex w-full max-w-md shrink-0 flex-col gap-1.5 rounded-xl border border-black/[0.06] bg-white/80 p-1.5 shadow-sm backdrop-blur-md dark:border-white/[0.08] dark:bg-neutral-900/80"
         }
       >
         {/* Header: title + streak/actions on one row */}
         <div
-          className="flex min-h-[24px] max-h-[80px] max-[480px]:min-h-[20px] items-center justify-between gap-1.5 text-[13px] font-semibold leading-none max-[480px]:gap-1 max-[480px]:text-[12px] sm:min-h-[26px] sm:gap-2 sm:text-sm"
+          className="flex h-[36px] shrink-0 items-center justify-between gap-1 text-[12px] font-semibold leading-none"
           style={{ color: theme.text }}
         >
-          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             {/* Slot always reserved: collecting the earth must not shift
                 the title (or anything else) sideways. */}
             <span
@@ -3337,7 +3340,7 @@ const revealStyle = gameFinished
               {christmasActive ? "🎄 " : ""}Orbidrop #{dayNumber}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 max-[480px]:gap-0.5">
+          <div className="flex shrink-0 items-center gap-0.5">
             <div
               role="group"
               aria-label="Game mode"
@@ -3384,7 +3387,7 @@ const revealStyle = gameFinished
                     }
                   }}
                   className={
-                    "min-h-[36px] px-2.5 py-1.5 capitalize transition disabled:opacity-50 max-[480px]:px-2 " +
+                    "h-[36px] px-2 py-1.5 capitalize transition disabled:opacity-50 " +
                     (mode === m
                       ? christmasActive
                         ? "bg-[#c1272d] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.18)]"
@@ -3399,7 +3402,7 @@ const revealStyle = gameFinished
               ))}
             </div>
             <div
-              className="flex min-h-[36px] items-center rounded-full bg-amber-500/10 px-2 text-[13px] font-bold tabular-nums max-[480px]:px-1.5 max-[480px]:text-[12px] sm:text-sm dark:bg-amber-400/10"
+              className="flex h-[36px] items-center rounded-full bg-amber-500/10 px-1.5 text-[12px] font-bold tabular-nums dark:bg-amber-400/10"
               style={{ color: theme.muted }}
               aria-label={`Day streak ${stats.streak}`}
               title={`Day streak: ${stats.streak}`}
@@ -3420,15 +3423,15 @@ const revealStyle = gameFinished
               }}
               aria-label="Show your stats"
               style={{
-                width: isCompact ? "32px" : "28px",
-                height: isCompact ? "32px" : "28px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "999px",
                 border: "none",
                 background: darkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontSize: isCompact ? "15px" : "14px",
+                fontSize: "15px",
                 cursor: gameOver ? "pointer" : "default",
                 color: theme.muted,
                 boxShadow: "none",
@@ -3442,15 +3445,15 @@ const revealStyle = gameFinished
               onClick={() => setShowRules(true)}
               aria-label="Show how to play"
               style={{
-                width: isCompact ? "32px" : "28px",
-                height: isCompact ? "32px" : "28px",
+                width: "32px",
+                height: "32px",
                 borderRadius: "999px",
                 border: "none",
                 background: darkMode ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.04)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontSize: isCompact ? "14px" : "13px",
+                fontSize: "14px",
                 fontWeight: 700,
                 cursor: "pointer",
                 color: theme.muted,
@@ -3467,7 +3470,7 @@ const revealStyle = gameFinished
             Identical reserved height in Daily/Practice/Level (and with
             a challenge link), so ScaleToFit never rescales the jar
             when switching modes or when banner text changes. */}
-        <div className="h-[50px] w-full shrink-0 max-[480px]:h-[46px] sm:h-[54px]">
+        <div className="h-[46px] w-full shrink-0 overflow-hidden">
         {challenge && mode === "daily" ? (
           <div
             role="status"
@@ -3554,7 +3557,7 @@ const revealStyle = gameFinished
         {mode !== "level" && !(challenge && mode === "daily") && (
         <div
           className={
-            "flex h-full w-full flex-col justify-center rounded-xl border border-black/[0.06] bg-white/90 px-1.5 py-1.5 shadow-sm sm:px-2 sm:py-1.5 dark:border-white/10 dark:bg-black/25"
+            "flex h-full w-full flex-col justify-center rounded-xl border border-black/[0.06] bg-white/90 px-1.5 py-1.5 shadow-sm dark:border-white/10 dark:bg-black/25"
           }
         >
           <div className="flex w-full flex-col items-center gap-0.5">
@@ -3562,8 +3565,7 @@ const revealStyle = gameFinished
             <div
               className={
                 (running && !isCounting && !gameOver ? "orbifall-target--live " : "") +
-                "flex w-full items-center justify-center gap-2 overflow-hidden text-ellipsis whitespace-nowrap rounded-full border px-5 py-2 font-extrabold leading-none tracking-tight max-[480px]:gap-1.5 max-[480px]:px-3 max-[480px]:py-1 sm:px-6 sm:py-2.5 " +
-                (isCompact ? "text-[15px] sm:text-[17px]" : "text-[17px] sm:text-lg") +
+                "flex w-full items-center justify-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap rounded-full border px-3 py-1 text-[15px] font-extrabold leading-none tracking-tight " +
                 " " +
                 (darkMode
                   ? "border-white/[0.11] text-neutral-100"
@@ -3634,7 +3636,7 @@ const revealStyle = gameFinished
         {/* Stats — equal thirds, tight to rounds */}
         <div
           className={
-            "mt-0.5 grid w-full grid-cols-3 gap-1 rounded-xl p-1 max-[480px]:mt-0 max-[480px]:gap-0.5 max-[480px]:p-0.5 sm:gap-1.5 sm:p-1.5 " +
+            "mt-0 grid h-[40px] w-full shrink-0 grid-cols-3 gap-0.5 rounded-xl p-0.5 " +
             (darkMode
               ? "border border-white/[0.06] bg-black/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]"
               : "border border-black/[0.05] bg-black/[0.028] shadow-[inset_0_1px_0_rgba(255,255,255,0.72)]") +
@@ -3648,7 +3650,7 @@ const revealStyle = gameFinished
   {/* RESULT */}
 
   <div
-    className="min-w-0 flex min-h-[34px] max-[480px]:min-h-[28px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] max-[480px]:gap-px max-[480px]:px-1 max-[480px]:py-1 sm:min-h-[36px] sm:gap-1 sm:px-2.5 sm:py-2 sm:text-xs dark:ring-white/[0.07]"
+    className="min-w-0 flex h-[34px] flex-col items-center justify-center gap-px overflow-hidden rounded-lg px-1 py-1 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] dark:ring-white/[0.07]"
     style={{
       background: darkMode
         ? "linear-gradient(to bottom, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 58%)," +
@@ -3682,12 +3684,12 @@ const revealStyle = gameFinished
         "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease"
     }}
   >
-    <div className="text-[10px] font-medium leading-none text-gray-500 max-[480px]:text-[9px] dark:text-neutral-400 sm:text-[11px]">
+    <div className="text-[9px] font-medium leading-none text-gray-500 dark:text-neutral-400">
       Result
     </div>
     <div
       ref={resultValueRef}
-      className="text-base font-semibold tabular-nums leading-none sm:text-[17px]"
+      className="text-base font-semibold tabular-nums leading-none"
       style={{
         color: hasResultNumbers
           ? isCounting
@@ -3704,7 +3706,7 @@ const revealStyle = gameFinished
   {/* DIFF */}
 
   <div
-    className="min-w-0 flex min-h-[34px] max-[480px]:min-h-[28px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] max-[480px]:gap-px max-[480px]:px-1 max-[480px]:py-1 sm:min-h-[36px] sm:gap-1 sm:px-2.5 sm:py-2 sm:text-xs dark:ring-white/[0.07]"
+    className="min-w-0 flex h-[34px] flex-col items-center justify-center gap-px overflow-hidden rounded-lg px-1 py-1 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] dark:ring-white/[0.07]"
     style={{
       background: darkMode
         ? "linear-gradient(to bottom, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 58%)," +
@@ -3738,12 +3740,12 @@ const revealStyle = gameFinished
         "transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 180ms ease, background-color 180ms ease, border-color 180ms ease"
     }}
   >
-    <div className="text-[10px] font-medium leading-none text-gray-500 max-[480px]:text-[9px] dark:text-neutral-400 sm:text-[11px]">
+    <div className="text-[9px] font-medium leading-none text-gray-500 dark:text-neutral-400">
       Diff
     </div>
     <div
       ref={diffValueRef}
-      className="text-base font-semibold tabular-nums leading-none sm:text-[17px]"
+      className="text-base font-semibold tabular-nums leading-none"
       style={{
         color:
           diffStatAbs !== null
@@ -3761,7 +3763,7 @@ const revealStyle = gameFinished
   {/* BEST */}
 
   <div
-    className="min-w-0 flex min-h-[34px] max-[480px]:min-h-[28px] flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-1.5 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] max-[480px]:gap-px max-[480px]:px-1 max-[480px]:py-1 sm:min-h-[36px] sm:gap-1 sm:px-2.5 sm:py-2 sm:text-xs dark:ring-white/[0.07]"
+    className="min-w-0 flex h-[34px] flex-col items-center justify-center gap-px overflow-hidden rounded-lg px-1 py-1 text-center text-[11px] leading-none ring-1 ring-inset ring-black/[0.05] dark:ring-white/[0.07]"
     style={{
       background: darkMode
         ? "linear-gradient(to bottom, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.03) 58%)," +
@@ -3774,11 +3776,11 @@ const revealStyle = gameFinished
         "background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease"
     }}
   >
-    <div className="text-[10px] font-medium leading-none text-gray-500 max-[480px]:text-[9px] dark:text-neutral-400 sm:text-[11px]">
+    <div className="text-[9px] font-medium leading-none text-gray-500 dark:text-neutral-400">
       {mode === "level" ? "Tolerance" : "Best"}
     </div>
     <div
-      className="text-base font-semibold tabular-nums leading-none sm:text-[17px]"
+      className="text-base font-semibold tabular-nums leading-none"
       style={{
         color: mode !== "level" && hasBestNumber
           ? bestNumberColor
@@ -3805,7 +3807,7 @@ const revealStyle = gameFinished
             row, always present, so results land in reserved slots
             instead of pushing the jar smaller via a ScaleToFit rescale. */}
         <div
-          className="flex h-[22px] flex-nowrap items-center justify-center gap-1 overflow-hidden text-[10px] font-medium tabular-nums"
+          className="flex h-[22px] shrink-0 flex-nowrap items-center justify-center gap-1 overflow-hidden text-[10px] font-medium tabular-nums"
           style={{ color: theme.muted }}
           role="list"
           aria-label={
@@ -3878,7 +3880,8 @@ const revealStyle = gameFinished
         <hr
           style={{
             width:`${playfieldWidth}px`,
-            margin:isCompact ? "0px 0" : "1px 0",
+            flexShrink:0,
+            margin:"0px 0",
             border:"none",
             height:"1px",
             background: darkMode
@@ -3895,7 +3898,7 @@ const revealStyle = gameFinished
           // Never let flex shrink the jar: a shrunk jar clips the canvas
           // and cuts off the lowest orbs / jar floor.
           flexShrink: 0,
-          marginTop: isCompact ? "0px" : "2px",
+          marginTop: "0px",
           position: "relative",
           borderRadius: "0 0 16px 16px",
           boxShadow: darkMode
