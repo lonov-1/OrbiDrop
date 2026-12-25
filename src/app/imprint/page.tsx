@@ -29,11 +29,7 @@ export default function Imprint() {
       <p>
         Leon Ring
         <br />
-        Thurngasse 19/10
-        <br />
-        1090 Vienna
-        <br />
-        Austria
+        Vienna
       </p>
 
       <p>
@@ -41,14 +37,7 @@ export default function Imprint() {
         <a href="mailto:leon1992@hotmail.de">leon1992@hotmail.de</a>
       </p>
 
-      <p>
-        Website:{" "}
-        <a href="https://orbidrop.com" rel="noopener noreferrer">
-          https://orbidrop.com
-        </a>
-      </p>
-
-      <p>This is a private, non-commercial project.</p>
+      <p>This is a private, non-commercial hobby project.</p>
     </main>
   )
 }
