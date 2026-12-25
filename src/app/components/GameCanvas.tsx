@@ -3141,6 +3141,39 @@ const revealStyle = gameFinished
       ? Math.abs(ballCount - target)
       : null
 
+  // Round-result chips: the row below the stats strip is ALWAYS rendered
+  // at a fixed height (placeholder slots for rounds not played yet), so
+  // the first result appearing cannot grow the content height. ScaleToFit
+  // derives the scale from the measured content height — a taller panel
+  // used to shrink the whole jar mid-game. Practice keeps only the last
+  // three chips so the row can never wrap and grow either.
+  const allRoundChips =
+    mode === "practice"
+      ? practiceResults.map((r, i) => ({
+          round: i + 1,
+          count: r.count,
+          signed: r.count - practiceTarget
+        }))
+      : mode === "level"
+        ? levelProgress.results.map((r, i) => ({
+            round: i + 1,
+            count: r.count,
+            signed: r.count - levelProgress.target
+          }))
+        : roundCounts.map((count, i) => ({
+            round: i + 1,
+            count,
+            signed: count - dailyTarget
+          }))
+  const roundChips = allRoundChips.slice(-3)
+  const roundChipPlaceholders =
+    roundChips.length < 3
+      ? Array.from(
+          { length: 3 - roundChips.length },
+          (_, i) => allRoundChips.length + i + 1
+        )
+      : []
+
   const glassShadowBase = darkMode
     ? "inset 2px 0 0 rgba(255,255,255,0.06), inset -2px 0 0 rgba(255,255,255,0.06), inset 0 -1px 0 rgba(0,0,0,0.2), inset 0 -10px 14px rgba(0,0,0,0.15), 0 12px 30px rgba(0,0,0,0.22)"
     : "inset 4px 0 0 rgba(110,110,110,0.40), inset -4px 0 0 rgba(110,110,110,0.40), inset 0 -1px 0 rgba(70,70,70,0.26), inset 0 -10px 14px rgba(0,0,0,0.05), inset 0 -26px 26px rgba(0,0,0,0.06), inset 0 0 0 1px rgba(0,0,0,0.03), 0 12px 30px rgba(0,0,0,0.08)"
@@ -3367,7 +3400,7 @@ const revealStyle = gameFinished
         {challenge && mode === "daily" && (
           <div
             role="status"
-            className="w-full rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1.5 text-center text-[13px] font-semibold text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
+            className="flex min-h-[32px] w-full items-center justify-center rounded-xl border border-teal-600/30 bg-teal-50 px-3 py-1.5 text-center text-[13px] font-semibold text-teal-900 shadow-sm dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100"
           >
             {gameOver && bestDiff !== null
               ? bestDiff < challenge.diff
@@ -3394,7 +3427,7 @@ const revealStyle = gameFinished
                     : "border-teal-600/30 bg-teal-50 text-teal-900 dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100")
             }
           >
-            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+            <div className="flex min-h-[20px] flex-wrap items-center justify-center gap-x-2 gap-y-1">
               <span>
               {levelProgress.status === "passed"
                 ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
@@ -3766,36 +3799,34 @@ const revealStyle = gameFinished
         </div>
         {/* end stats strip */}
 
-        {(mode === "practice"
-          ? practiceResults.length > 0
-          : mode === "level"
-            ? levelProgress.results.length > 0
-            : roundCounts.length > 0) && (
-          <div
-            className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-medium tabular-nums"
-            style={{ color: theme.muted }}
-            aria-label="Round results"
-          >
-            {(mode === "practice"
-              ? practiceResults.map(r => ({ count: r.count, signed: r.count - practiceTarget }))
-              : mode === "level"
-                ? levelProgress.results.map(r => ({
-                    count: r.count,
-                    signed: r.count - levelProgress.target
-                  }))
-                : roundCounts.map(count => ({ count, signed: count - dailyTarget }))
-            ).map((r, i) => (
-              <span
-                key={i}
-                className="rounded-full border border-black/[0.06] px-2 py-0.5 dark:border-white/10"
-              >
-                R{i + 1}: {r.count} ({r.signed >= 0 ? "+" : ""}
-                {r.signed}
-                {r.signed === 0 ? " exact" : r.signed > 0 ? " over" : " under"})
-              </span>
-            ))}
-          </div>
-        )}
+        {/* Fixed-height row, always present (see roundChips above):
+            results land in reserved slots instead of pushing the jar
+            smaller via a ScaleToFit rescale. */}
+        <div
+          className="flex h-[22px] flex-nowrap items-center justify-center gap-1 overflow-hidden text-[10px] font-medium tabular-nums"
+          style={{ color: theme.muted }}
+          aria-label="Round results"
+        >
+          {roundChips.map(r => (
+            <span
+              key={r.round}
+              className="inline-flex h-[20px] shrink-0 items-center rounded-full border border-black/[0.06] px-2 leading-none dark:border-white/10"
+            >
+              R{r.round}: {r.count} ({r.signed >= 0 ? "+" : ""}
+              {r.signed}
+              {r.signed === 0 ? " exact" : r.signed > 0 ? " over" : " under"})
+            </span>
+          ))}
+          {roundChipPlaceholders.map(round => (
+            <span
+              key={`placeholder-${round}`}
+              aria-hidden="true"
+              className="inline-flex h-[20px] shrink-0 items-center rounded-full border border-dashed border-black/[0.08] px-2 leading-none opacity-45 dark:border-white/[0.12]"
+            >
+              R{round}: –
+            </span>
+          ))}
+        </div>
 
       </div>
       {/* end top control panel */}
