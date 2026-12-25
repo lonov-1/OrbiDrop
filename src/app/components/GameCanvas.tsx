@@ -3394,12 +3394,50 @@ const revealStyle = gameFinished
                     : "border-teal-600/30 bg-teal-50 text-teal-900 dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100")
             }
           >
-            <div>
+            <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+              <span>
               {levelProgress.status === "passed"
                 ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
                 : levelProgress.status === "failed"
                   ? `💪 Level ${levelProgress.level} missed — retry with a new target`
                   : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)}/${LEVEL_MAX_ATTEMPTS} · best level ${levelProgress.highest}`}
+              </span>
+              {/* Attempt dots live here now — the separate target pill below
+                  duplicated level/target/attempt/best, so it is level-free. */}
+              <span
+                className="flex items-center gap-0.5"
+                role="img"
+                aria-label={`Attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)} of ${LEVEL_MAX_ATTEMPTS}`}
+              >
+                {[1, 2, 3].map(i => {
+                  const done = levelProgress.attemptsUsed >= i
+                  const active =
+                    i === levelProgress.attemptsUsed + 1 &&
+                    levelProgress.status === "playing"
+                  const showLivePulse = active && !done && running && !isCounting
+                  return (
+                    <span
+                      key={i}
+                      aria-hidden="true"
+                      className={
+                        (showLivePulse ? "orbifall-attempt--live " : "") +
+                        "flex size-[15px] shrink-0 items-center justify-center rounded-full border text-[7px] font-semibold transition-all duration-150 " +
+                        (done
+                          ? "border-transparent bg-[#2a9d8f] text-white shadow-sm"
+                          : active
+                            ? darkMode
+                              ? "border-teal-400/70 bg-teal-950/45 text-teal-100 ring-1 ring-teal-400/25"
+                              : "border-teal-600/70 bg-teal-50 text-teal-900 shadow-sm ring-1 ring-teal-600/20"
+                            : darkMode
+                              ? "border-white/10 bg-neutral-900/50 text-neutral-500"
+                              : "border-neutral-200/90 bg-white/80 text-neutral-400")
+                      }
+                    >
+                      {i}
+                    </span>
+                  )
+                })}
+              </span>
             </div>
             {/* Progress toward the exact-hit endgame (level 23+), plus
                 what gets harder next. */}
@@ -3437,7 +3475,10 @@ const revealStyle = gameFinished
           </div>
         )}
 
-        {/* Target (primary) + Rounds (secondary) — full-width pill, tight vertical rhythm */}
+        {/* Target (primary) + Rounds (secondary) — full-width pill, tight
+            vertical rhythm. Hidden in level mode: the banner above already
+            shows level, target, tolerance, attempt and best level. */}
+        {mode !== "level" && (
         <div
           className={
             "w-full rounded-xl border border-black/[0.06] bg-white/90 px-1.5 py-1.5 shadow-sm sm:px-2 sm:py-1.5 dark:border-white/10 dark:bg-black/25"
@@ -3502,12 +3543,10 @@ const revealStyle = gameFinished
                     "text-[0.72em] font-medium leading-none text-gray-500 dark:text-neutral-400"
                   }
                 >
-                  {mode === "level" ? `Level ${levelProgress.level} · hit` : "Target"}
+                  Target
                 </span>
                 <span className="font-semibold tabular-nums leading-none text-gray-900 dark:text-neutral-100">
-                  {mode === "level"
-                    ? `${target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`}`
-                    : target}
+                  {target}
                 </span>
               </span>
             </div>
@@ -3520,21 +3559,13 @@ const revealStyle = gameFinished
                   (darkMode ? "text-neutral-500" : "text-neutral-400")
                 }
               >
-                {mode === "practice"
-                  ? "Practice · unlimited"
-                  : mode === "level"
-                    ? `Level attempts · best level ${levelProgress.highest}`
-                    : "Rounds"}
+                {mode === "practice" ? "Practice · unlimited" : "Rounds"}
               </span>
               <div className="flex items-center justify-center gap-0.5 sm:gap-1">
                 {[1, 2, 3].map(i => {
-                  const done =
-                    mode === "level" ? levelProgress.attemptsUsed >= i : attempt > i
+                  const done = attempt > i
                   const active =
-                    mode === "level"
-                      ? i === levelProgress.attemptsUsed + 1 &&
-                        levelProgress.status === "playing"
-                      : i === attempt && attempt <= GAME.maxAttempts && !gameOver
+                    i === attempt && attempt <= GAME.maxAttempts && !gameOver
                   const showLivePulse = active && !done && running && !isCounting
                   return (
                     <div
@@ -3562,6 +3593,8 @@ const revealStyle = gameFinished
             </div>
           </div>
         </div>
+
+        )}
 
         {/* Stats — equal thirds, tight to rounds */}
         <div
