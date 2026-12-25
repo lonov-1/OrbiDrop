@@ -43,37 +43,37 @@ function SiteFooterLinks() {
 
   return (
     <footer
-      className="mt-2 flex shrink-0 justify-center"
+      className="mt-1 flex shrink-0 justify-center"
       role="contentinfo"
     >
       <nav
-        className="flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-px border-t border-black/[0.05] bg-white/80 px-2 py-1 text-center text-[10px] font-normal text-gray-400 opacity-60 shadow-sm backdrop-blur-sm dark:border-white/[0.06] dark:bg-neutral-950/85 dark:text-neutral-500 dark:opacity-70"
+        className="flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-px px-2 py-0.5 text-center text-[10px] font-normal text-gray-400 opacity-45 transition-opacity hover:opacity-80 dark:text-neutral-500"
         aria-label="Site links"
       >
         <Link
           href="/links"
-          className="rounded px-0.5 py-px font-medium text-inherit no-underline hover:opacity-100 hover:underline"
+          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
         >
           How to play &amp; tips
         </Link>
         {sep}
         <Link
           href="/imprint"
-          className="rounded px-0.5 py-px font-medium text-inherit no-underline hover:opacity-100 hover:underline"
+          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
         >
           Imprint
         </Link>
         {sep}
         <Link
           href="/privacy"
-          className="rounded px-0.5 py-px font-medium text-inherit no-underline hover:opacity-100 hover:underline"
+          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
         >
           Privacy Policy
         </Link>
         {sep}
         <Link
           href="/terms"
-          className="rounded px-0.5 py-px font-medium text-inherit no-underline hover:opacity-100 hover:underline"
+          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
         >
           Terms of Use
         </Link>

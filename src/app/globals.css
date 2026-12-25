@@ -257,6 +257,40 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
   animation: orbifall-jar-shake 400ms ease-out forwards;
 }
 
+/* Endcard confetti — only rendered for very good results (best diff ≤ 2).
+   Pure CSS pieces falling inside the modal; no library, no canvas. */
+.orbifall-endcard-confetti {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.orbifall-endcard-confetti span {
+  position: absolute;
+  top: -12px;
+  width: 7px;
+  height: 11px;
+  border-radius: 2px;
+  opacity: 0;
+  animation: orbifall-confetti-fall 1.6s ease-in forwards;
+}
+
+@keyframes orbifall-confetti-fall {
+  0% {
+    opacity: 0;
+    translate: 0 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 340px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .orbifall-target--live,
   .orbifall-attempt--live,
@@ -266,6 +300,11 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
   .orbifall-jar-shake-once {
     animation: none;
   }
+
+  .orbifall-endcard-confetti {
+    display: none;
+  }
+
 }
 
 /* ------------------------------------------------------------------ */
