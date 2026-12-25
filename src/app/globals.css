@@ -8,10 +8,16 @@
   --foreground: #171717;
 }
 
-/* Dark theme: set by JS from user toggle or prefers-color-scheme */
+/* Dark theme is the default; JS only switches to light when the user
+   manually chose it (stored preference). System setting is ignored. */
 [data-theme="dark"] {
   --background: #0f0f0f;
   --foreground: #e5e5e5;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
 }
 
 /* Light theme background: extremely soft depth, minimal distraction */
