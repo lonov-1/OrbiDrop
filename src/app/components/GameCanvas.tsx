@@ -647,6 +647,17 @@ export default function GameCanvas() {
   const [perfectBurstId, setPerfectBurstId] = useState(0)
   const [rewardBurstId, setRewardBurstId] = useState(0)
   const [mode, setMode] = useState<"daily" | "practice" | "level">("daily")
+  // One-time hint for new players; returning players (stats on this
+  // device) never see it, and it disappears for good after the first DROP.
+  const [showFirstHint, setShowFirstHint] = useState(
+    () =>
+      getStorageItem("orbidropFirstHintSeen") !== "true" &&
+      (readStoredOrbifallStats()?.played ?? 0) === 0
+  )
+  const dismissFirstHint = () => {
+    setShowFirstHint(false)
+    setStorageItem("orbidropFirstHintSeen", "true")
+  }
   const [levelProgress, setLevelProgress] = useState<LevelProgress>(() => {
     const stored = parseLevelProgress(getStorageItem(LEVEL_STORAGE_KEY))
     if (stored) return stored
@@ -2108,6 +2119,7 @@ export default function GameCanvas() {
 
     if (!okToStart) return
     if (running || gameOver || isCounting || isStopping) return
+    dismissFirstHint()
 
     // Impact moment for DROP
     setDropImpact(true)
@@ -2959,6 +2971,22 @@ export default function GameCanvas() {
       ? Math.min(...attemptResults)
       : null)
 
+  const endcardPraise =
+    statsModalBestDiff === null
+      ? "Game finished!"
+      : statsModalBestDiff === 0
+        ? "🎯 Perfect!"
+        : statsModalBestDiff <= 2
+          ? "🔥 So close!"
+          : statsModalBestDiff <= 5
+            ? "✨ Nice!"
+            : statsModalBestDiff <= 10
+              ? "💪 Good run!"
+              : "🎲 Keep pushing!"
+  // Confetti is reserved for very good results only.
+  const endcardConfetti =
+    statsModalBestDiff !== null && statsModalBestDiff <= 2
+
   const avgDiffNum = stats.played > 0 ? stats.totalDiff / stats.played : null
   const averageDiff = avgDiffNum !== null ? avgDiffNum.toFixed(1) : "-"
 
@@ -3072,8 +3100,25 @@ const revealStyle = gameFinished
   }, [feedbackMessage])
 
   const liveCountForJar = isCounting ? countDisplay : ballCount
-  const jarProximityGlow =
-    (running || isCounting) && !gameOver && liveCountForJar >= target - 10
+  // Staged proximity feedback while dropping: the jar glow intensifies
+  // and a slim fill meter on the jar edge rises as the orb count nears
+  // the target. No live number is shown, so timing still decides.
+  const jarRemaining = target - liveCountForJar
+  const jarProximityStage =
+    !(running || isCounting) || gameOver
+      ? 0
+      : jarRemaining < 0
+        ? 4 // over the target
+        : jarRemaining <= 4
+          ? 3
+          : jarRemaining <= 10
+            ? 2
+            : jarRemaining <= 20
+              ? 1
+              : 0
+  const jarProximityGlow = jarProximityStage > 0
+  const jarFillRatio =
+    target > 0 ? Math.max(0, Math.min(1, liveCountForJar / target)) : 0
 
   const showDropPulse =
     !running && !gameOver && !isCounting && !isStopping
@@ -3101,11 +3146,24 @@ const revealStyle = gameFinished
   const glassShadowBase = darkMode
     ? "inset 2px 0 0 rgba(255,255,255,0.06), inset -2px 0 0 rgba(255,255,255,0.06), inset 0 -1px 0 rgba(0,0,0,0.2), inset 0 -10px 14px rgba(0,0,0,0.15), 0 12px 30px rgba(0,0,0,0.22)"
     : "inset 4px 0 0 rgba(110,110,110,0.40), inset -4px 0 0 rgba(110,110,110,0.40), inset 0 -1px 0 rgba(70,70,70,0.26), inset 0 -10px 14px rgba(0,0,0,0.05), inset 0 -26px 26px rgba(0,0,0,0.06), inset 0 0 0 1px rgba(0,0,0,0.03), 0 12px 30px rgba(0,0,0,0.08)"
-  const glassJarProximityGlow = jarProximityGlow
-    ? darkMode
-      ? ", 0 0 0 1px rgba(251, 191, 36, 0.2), 0 0 36px rgba(234, 88, 12, 0.16)"
-      : ", 0 0 0 2px rgba(251, 146, 60, 0.2), 0 0 32px rgba(251, 146, 60, 0.2)"
-    : ""
+  const glassJarProximityGlow =
+    jarProximityStage === 4
+      ? darkMode
+        ? ", 0 0 0 1px rgba(248, 113, 113, 0.35), 0 0 36px rgba(220, 38, 38, 0.22)"
+        : ", 0 0 0 2px rgba(220, 38, 38, 0.28), 0 0 32px rgba(220, 38, 38, 0.22)"
+      : jarProximityStage === 3
+        ? darkMode
+          ? ", 0 0 0 1px rgba(251, 191, 36, 0.45), 0 0 44px rgba(234, 88, 12, 0.3)"
+          : ", 0 0 0 2px rgba(251, 146, 60, 0.45), 0 0 40px rgba(251, 146, 60, 0.34)"
+        : jarProximityStage === 2
+          ? darkMode
+            ? ", 0 0 0 1px rgba(251, 191, 36, 0.2), 0 0 36px rgba(234, 88, 12, 0.16)"
+            : ", 0 0 0 2px rgba(251, 146, 60, 0.2), 0 0 32px rgba(251, 146, 60, 0.2)"
+          : jarProximityStage === 1
+            ? darkMode
+              ? ", 0 0 0 1px rgba(251, 191, 36, 0.1), 0 0 24px rgba(234, 88, 12, 0.08)"
+              : ", 0 0 0 1px rgba(251, 146, 60, 0.12), 0 0 22px rgba(251, 146, 60, 0.1)"
+            : ""
 
   return (
 
@@ -3191,7 +3249,7 @@ const revealStyle = gameFinished
             <div
               role="group"
               aria-label="Game mode"
-              className="flex overflow-hidden rounded-full border border-black/[0.07] text-[10px] font-semibold dark:border-white/10"
+              className="flex overflow-hidden rounded-full border border-black/[0.08] text-[11px] font-semibold shadow-sm dark:border-white/10"
             >
               {(["daily", "practice", "level"] as const).map(m => (
                 <button
@@ -3234,14 +3292,14 @@ const revealStyle = gameFinished
                     }
                   }}
                   className={
-                    "px-2 py-1 capitalize transition disabled:opacity-50 " +
+                    "min-h-[36px] px-2.5 py-1.5 capitalize transition disabled:opacity-50 max-[480px]:px-2 " +
                     (mode === m
                       ? christmasActive
-                        ? "bg-[#c1272d] text-white"
-                        : "bg-[#2a9d8f] text-white"
+                        ? "bg-[#c1272d] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.18)]"
+                        : "bg-[#2a9d8f] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.35),inset_0_-2px_0_rgba(0,0,0,0.18)]"
                       : darkMode
-                        ? "bg-white/[0.06] text-neutral-300"
-                        : "bg-black/[0.03] text-neutral-600")
+                        ? "bg-white/[0.06] text-neutral-300 hover:bg-white/[0.12]"
+                        : "bg-black/[0.03] text-neutral-600 hover:bg-black/[0.07]")
                   }
                 >
                   {m}
@@ -3249,9 +3307,10 @@ const revealStyle = gameFinished
               ))}
             </div>
             <div
-              className="text-[13px] font-semibold max-[480px]:text-[12px] sm:text-sm"
+              className="flex min-h-[36px] items-center rounded-full bg-amber-500/10 px-2 text-[13px] font-bold tabular-nums max-[480px]:px-1.5 max-[480px]:text-[12px] sm:text-sm dark:bg-amber-400/10"
               style={{ color: theme.muted }}
               aria-label={`Day streak ${stats.streak}`}
+              title={`Day streak: ${stats.streak}`}
             >
               🔥 {stats.streak}
             </div>
@@ -3337,11 +3396,46 @@ const revealStyle = gameFinished
                     : "border-teal-600/30 bg-teal-50 text-teal-900 dark:border-teal-400/30 dark:bg-teal-950/50 dark:text-teal-100")
             }
           >
-            {levelProgress.status === "passed"
-              ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
-              : levelProgress.status === "failed"
-                ? `💪 Level ${levelProgress.level} missed — retry with a new target`
-                : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)}/${LEVEL_MAX_ATTEMPTS} · best level ${levelProgress.highest}`}
+            <div>
+              {levelProgress.status === "passed"
+                ? `🎉 Level ${levelProgress.level} cleared! Next level: hit within ±${toleranceForLevel(levelProgress.level + 1) === 0 ? "0 (exact)" : toleranceForLevel(levelProgress.level + 1)}`
+                : levelProgress.status === "failed"
+                  ? `💪 Level ${levelProgress.level} missed — retry with a new target`
+                  : `🏆 Level ${levelProgress.level} · hit ${levelProgress.target} ${levelTolerance === 0 ? "exact" : `±${levelTolerance}`} · attempt ${Math.min(LEVEL_MAX_ATTEMPTS, levelProgress.attemptsUsed + 1)}/${LEVEL_MAX_ATTEMPTS} · best level ${levelProgress.highest}`}
+            </div>
+            {/* Progress toward the exact-hit endgame (level 23+), plus
+                what gets harder next. */}
+            <div
+              aria-hidden="true"
+              className="mx-auto mt-1.5 h-1.5 w-full max-w-[280px] overflow-hidden rounded-full bg-black/10 dark:bg-white/15"
+            >
+              <div
+                className={
+                  "h-full rounded-full transition-[width] duration-500 " +
+                  (christmasActive
+                    ? "bg-gradient-to-r from-[#1e6b3a] via-[#d4a017] to-[#c1272d]"
+                    : "bg-gradient-to-r from-[#2a9d8f] to-[#e9c46a]")
+                }
+                style={{
+                  width: `${Math.min(100, Math.round((levelProgress.level / 23) * 100))}%`
+                }}
+              />
+            </div>
+            <div className="mt-1 text-[11px] font-medium opacity-75">
+              {levelTolerance === 0
+                ? "Exact hits from here — orbs keep getting faster"
+                : (() => {
+                    let nextLevel = levelProgress.level + 1
+                    while (
+                      nextLevel <= 23 &&
+                      toleranceForLevel(nextLevel) === levelTolerance
+                    ) {
+                      nextLevel++
+                    }
+                    const nextTol = toleranceForLevel(nextLevel)
+                    return `Next: ${nextTol === 0 ? "exact hits" : `±${nextTol}`} from level ${nextLevel} · orbs get faster each level`
+                  })()}
+            </div>
           </div>
         )}
 
@@ -3941,6 +4035,84 @@ const revealStyle = gameFinished
           }}
         />
 
+        {/* Slim fill meter on the jar edge: rises toward the target
+            while dropping, turns amber near it and red when over.
+            No number — timing still decides. */}
+        {(running || isCounting) && !gameOver && (
+          <div
+            aria-hidden="true"
+            className="orbifall-jar-meter"
+            style={{
+              position: "absolute",
+              right: "5px",
+              bottom: "10px",
+              top: "10px",
+              width: "6px",
+              borderRadius: "999px",
+              background: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
+              overflow: "hidden",
+              zIndex: 5,
+              pointerEvents: "none"
+            }}
+          >
+            <div
+              className="orbifall-jar-meter-fill"
+              style={{
+                position: "absolute",
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: `${Math.round(jarFillRatio * 100)}%`,
+                borderRadius: "999px",
+                background:
+                  jarProximityStage === 4
+                    ? "linear-gradient(to top, #dc2626, #f87171)"
+                    : jarProximityStage >= 2
+                      ? christmasActive
+                        ? "linear-gradient(to top, #1e6b3a, #d4a017)"
+                        : "linear-gradient(to top, #2a9d8f, #e9c46a)"
+                      : christmasActive
+                        ? "linear-gradient(to top, rgba(30,107,58,0.55), rgba(212,160,23,0.55))"
+                        : "linear-gradient(to top, rgba(42,157,143,0.55), rgba(233,196,106,0.55))",
+                transition: "height 120ms linear, background 200ms ease"
+              }}
+            />
+          </div>
+        )}
+
+        {/* One-time hint for new players, right at the jar. */}
+        {showFirstHint && !running && !gameFinished && !gameOver && (
+          <div
+            role="note"
+            className="absolute left-1/2 z-[6] flex max-w-[min(94%,320px)] -translate-x-1/2 items-center gap-1.5 rounded-full py-1.5 pl-3.5 pr-1.5 text-center text-[12.5px] font-semibold leading-tight shadow-md sm:text-[13px]"
+            style={{
+              top: "4%",
+              color: theme.text,
+              background: darkMode
+                ? "rgba(24,24,24,0.9)"
+                : "rgba(255,255,255,0.94)",
+              border: christmasActive
+                ? "1px solid rgba(212,160,23,0.55)"
+                : darkMode
+                  ? "1px solid rgba(255,255,255,0.16)"
+                  : "1px solid rgba(0,0,0,0.1)"
+            }}
+          >
+            <span>
+              👆 Tap <b>DROP</b>, tap <b>STOP</b> near {target}
+            </span>
+            <button
+              type="button"
+              onClick={dismissFirstHint}
+              aria-label="Dismiss hint"
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-[13px] leading-none opacity-60 transition hover:opacity-100"
+              style={{ color: theme.muted }}
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         <div
           ref={sceneRef}
           // Force the Matter canvas to fill the jar exactly (it has no
@@ -4174,11 +4346,42 @@ const revealStyle = gameFinished
               ×
             </button>
 
-            <h2 style={{marginTop:"4px", color: theme.modalText}}>🎉 Game finished!</h2>
-             <p style={{marginTop:"10px", color: theme.modalText}}>
-              ⭐Best diff:{" "}
-              <b>{statsModalBestDiff !== null ? statsModalBestDiff : "–"}</b>
-            </p>
+            {endcardConfetti && (
+              <div aria-hidden="true" className="orbifall-endcard-confetti">
+                {Array.from({ length: 18 }).map((_, i) => (
+                  <span
+                    key={i}
+                    style={{
+                      left: `${(i * 53) % 100}%`,
+                      animationDelay: `${(i % 6) * 0.12}s`,
+                      background: christmasActive
+                        ? ["#c1272d", "#1e6b3a", "#d4a017", "#f5e6c8"][i % 4]
+                        : ["#2a9d8f", "#e9c46a", "#f4a261", "#264653"][i % 4],
+                      transform: `rotate(${(i * 47) % 360}deg)`
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+            <h2 style={{marginTop:"4px", fontSize:"24px", color: theme.modalText}}>{endcardPraise}</h2>
+            <div style={{marginTop:"6px", color: theme.modalMuted, fontSize:"12px", fontWeight:700, letterSpacing:"0.08em", textTransform:"uppercase"}}>
+              Best diff
+            </div>
+            <div
+              style={{
+                fontSize:"52px",
+                lineHeight:1.05,
+                fontWeight:800,
+                color:
+                  statsModalBestDiff !== null && statsModalBestDiff <= 2
+                    ? "#2a9d8f"
+                    : statsModalBestDiff !== null && statsModalBestDiff <= 5
+                      ? "#d4a017"
+                      : theme.modalText
+              }}
+            >
+              {statsModalBestDiff !== null ? statsModalBestDiff : "–"}
+            </div>
             {roundCounts.length > 0 && (
               <p style={{ color: theme.modalText, fontSize: "14px" }}>
                 Today:{" "}
@@ -4293,42 +4496,46 @@ const revealStyle = gameFinished
 
             <div
               style={{
-                marginTop:"18px",
+                marginTop:"20px",
                 display:"flex",
-                gap:"10px",
-                justifyContent:"center",
-                flexWrap:"wrap"
+                flexDirection:"column",
+                gap:"10px"
               }}
             >
               <button
                 onClick={shareResult}
                 style={{
-                  padding:"12px 22px",
-                  borderRadius:"10px",
+                  width:"100%",
+                  minHeight:"52px",
+                  padding:"14px 22px",
+                  borderRadius:"12px",
                   border:"none",
-                  backgroundImage:"linear-gradient(180deg, #39b2a2 0%, #2a9d8f 100%)",
-                  background:"#2a9d8f",
+                  background: christmasActive
+                    ? "linear-gradient(180deg, #2c7a47 0%, #1e6b3a 100%)"
+                    : "linear-gradient(180deg, #39b2a2 0%, #2a9d8f 100%)",
                   color:"white",
                   cursor:"pointer",
                   boxShadow:"0 10px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.22)",
-                  fontSize:"16px"
+                  fontSize:"17px",
+                  fontWeight:700
                 }}
               >
-                Share result
+                🚀 Share result
               </button>
               <button
                 onClick={shareResultImage}
                 aria-label="Share result as image"
                 style={{
-                  padding:"12px 22px",
-                  borderRadius:"10px",
+                  width:"100%",
+                  minHeight:"52px",
+                  padding:"14px 22px",
+                  borderRadius:"12px",
                   border:"none",
-                  backgroundImage:"linear-gradient(180deg, #e9c46a 0%, #d4a017 100%)",
-                  background:"#d4a017",
+                  background:"linear-gradient(180deg, #e9c46a 0%, #d4a017 100%)",
                   color:"#1a1a1a",
                   cursor:"pointer",
                   boxShadow:"0 10px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.35)",
-                  fontSize:"16px",
+                  fontSize:"17px",
                   fontWeight:700
                 }}
               >
