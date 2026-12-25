@@ -3100,9 +3100,9 @@ const revealStyle = gameFinished
   }, [feedbackMessage])
 
   const liveCountForJar = isCounting ? countDisplay : ballCount
-  // Staged proximity feedback while dropping: the jar glow intensifies
-  // and a slim fill meter on the jar edge rises as the orb count nears
-  // the target. No live number is shown, so timing still decides.
+  // Staged proximity feedback while dropping: only the jar glow
+  // intensifies as the orb count nears the target. No fill meter and
+  // no live number — a meter made timing too easy to read.
   const jarRemaining = target - liveCountForJar
   const jarProximityStage =
     !(running || isCounting) || gameOver
@@ -3117,8 +3117,6 @@ const revealStyle = gameFinished
               ? 1
               : 0
   const jarProximityGlow = jarProximityStage > 0
-  const jarFillRatio =
-    target > 0 ? Math.max(0, Math.min(1, liveCountForJar / target)) : 0
 
   const showDropPulse =
     !running && !gameOver && !isCounting && !isStopping
@@ -4034,51 +4032,6 @@ const revealStyle = gameFinished
             pointerEvents:"none"
           }}
         />
-
-        {/* Slim fill meter on the jar edge: rises toward the target
-            while dropping, turns amber near it and red when over.
-            No number — timing still decides. */}
-        {(running || isCounting) && !gameOver && (
-          <div
-            aria-hidden="true"
-            className="orbifall-jar-meter"
-            style={{
-              position: "absolute",
-              right: "5px",
-              bottom: "10px",
-              top: "10px",
-              width: "6px",
-              borderRadius: "999px",
-              background: darkMode ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.08)",
-              overflow: "hidden",
-              zIndex: 5,
-              pointerEvents: "none"
-            }}
-          >
-            <div
-              className="orbifall-jar-meter-fill"
-              style={{
-                position: "absolute",
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: `${Math.round(jarFillRatio * 100)}%`,
-                borderRadius: "999px",
-                background:
-                  jarProximityStage === 4
-                    ? "linear-gradient(to top, #dc2626, #f87171)"
-                    : jarProximityStage >= 2
-                      ? christmasActive
-                        ? "linear-gradient(to top, #1e6b3a, #d4a017)"
-                        : "linear-gradient(to top, #2a9d8f, #e9c46a)"
-                      : christmasActive
-                        ? "linear-gradient(to top, rgba(30,107,58,0.55), rgba(212,160,23,0.55))"
-                        : "linear-gradient(to top, rgba(42,157,143,0.55), rgba(233,196,106,0.55))",
-                transition: "height 120ms linear, background 200ms ease"
-              }}
-            />
-          </div>
-        )}
 
         {/* One-time hint for new players, right at the jar. */}
         {showFirstHint && !running && !gameFinished && !gameOver && (

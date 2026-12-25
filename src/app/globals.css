@@ -305,9 +305,6 @@ html[data-theme="dark"] body:has(.orbifall-home-shell) {
     display: none;
   }
 
-  .orbifall-jar-meter-fill {
-    transition: none;
-  }
 }
 
 /* ------------------------------------------------------------------ */
