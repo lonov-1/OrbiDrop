@@ -34,7 +34,7 @@ export default function Imprint() {
 
       <p>
         Email:{" "}
-        <a href="mailto:leon1992@hotmail.de">leon1992@hotmail.de</a>
+        <a href="mailto:hallo@orbidrop.com">hallo@orbidrop.com</a>
       </p>
 
       <p>This is a private, non-commercial hobby project.</p>
