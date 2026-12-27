@@ -87,7 +87,7 @@ export default function Privacy() {
       <p>
         You have the right to request access or deletion of your data and to object to
         processing based on legitimate interests. Contact:{" "}
-        <a href="mailto:leon1992@hotmail.de">leon1992@hotmail.de</a>
+        <a href="mailto:hallo@orbidrop.com">hallo@orbidrop.com</a>
       </p>
     </main>
   )
