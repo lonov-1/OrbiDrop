@@ -160,6 +160,15 @@ export default function PlanetGame() {
     } catch { return null }
   }, [])
 
+  // Subtle haptics, coupled to the sound toggle: a short tap on a
+  // merge, a double tap on a chain, a slightly stronger pattern on a
+  // supernova. Android Chrome supports navigator.vibrate; iPhone
+  // Safari ignores it silently, so no error handling beyond the try.
+  const vibrate = useCallback((pattern: number | number[]) => {
+    if (!stateRef.current.sound) return
+    try { navigator.vibrate?.(pattern) } catch { /* unsupported */ }
+  }, [])
+
   const bell = useCallback((freq: number, gainPeak: number, dur = 0.9, delay = 0) => {
     const ctx = ensureAudio()
     if (!ctx) return
@@ -469,7 +478,10 @@ export default function PlanetGame() {
               }
             }
             playMerge(tier, chain)
-            try { navigator.vibrate?.(15) } catch { /* ignore */ }
+            if (tier >= 9) vibrate([30, 50, 30, 50, 45])
+            else if (chain >= 3) vibrate([20, 40, 20, 40, 20])
+            else if (chain === 2) vibrate([16, 45, 16])
+            else vibrate(12)
           }
         }
         if (used.size > 0) {
@@ -614,7 +626,7 @@ export default function PlanetGame() {
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
-  }, [finishGame, playMerge])
+  }, [finishGame, playMerge, vibrate])
 
   useEffect(() => { currentRef.current = current }, [current])
 
