@@ -68,6 +68,7 @@ export default function PlanetGame() {
   const [savedName, setSavedName] = useState("")
   const [rank, setRank] = useState<number | null>(null)
   const [notice, setNotice] = useState("")
+  const [games, setGames] = useState(0)
 
   useEffect(() => { stateRef.current.paused = paused }, [paused])
   useEffect(() => { stateRef.current.over = over }, [over])
@@ -80,6 +81,7 @@ export default function PlanetGame() {
       const b = Number(localStorage.getItem("orbidrop-planet-best") || 0)
       if (b > 0) setBest(b)
       setBestDate(localStorage.getItem("orbidrop-planet-best-date") || "")
+      setGames(Number(localStorage.getItem("orbidrop-planet-games") || 0))
       const n = localStorage.getItem("orbidrop-planet-name") || ""
       setName(n)
       setSavedName(n)
@@ -87,8 +89,9 @@ export default function PlanetGame() {
         localStorage.setItem("orbidrop-planet-player", crypto.randomUUID())
       }
     } catch { /* private mode */ }
-    setCurrent(randomTier())
-    currentRef.current = 0
+    const first = randomTier()
+    setCurrent(first)
+    currentRef.current = first
     setNext(randomTier())
   }, [])
 
@@ -199,8 +202,9 @@ export default function PlanetGame() {
         setBest(s)
         setBestDate(today)
       }
-      const games = Number(localStorage.getItem("orbidrop-planet-games") || 0) + 1
-      localStorage.setItem("orbidrop-planet-games", String(games))
+      const played = Number(localStorage.getItem("orbidrop-planet-games") || 0) + 1
+      localStorage.setItem("orbidrop-planet-games", String(played))
+      setGames(played)
     } catch { /* ignore */ }
   }, [playGameOver])
 
@@ -318,6 +322,7 @@ export default function PlanetGame() {
                 if (tier >= 9) {
                   setScore((s) => s + 5000 * chain)
                   setBanner("Supernova! +5,000")
+                  window.setTimeout(() => setBanner(""), 2600)
                 } else {
                   const nt = tier + 1
                   bodies.push({
@@ -356,10 +361,8 @@ export default function PlanetGame() {
 
       // ---- draw ----
       ctx.clearRect(0, 0, W, H)
-      const bg = ctx.createLinearGradient(0, 0, 0, H)
-      bg.addColorStop(0, "#0b1026")
-      bg.addColorStop(1, "#131a3a")
-      ctx.fillStyle = bg
+      // flat, evenly dark field – no glass reflex, no bar, no dots
+      ctx.fillStyle = "#0b1026"
       ctx.fillRect(0, 0, W, H)
       // danger line
       ctx.strokeStyle = "rgba(248,113,113,0.75)"
@@ -479,7 +482,7 @@ export default function PlanetGame() {
     aimXRef.current = ((e.clientX - rect.left) / rect.width) * W
   }
 
-  const btn = "flex h-10 min-w-10 items-center justify-center rounded-full bg-white/10 px-3 text-sm font-semibold text-white active:bg-white/20"
+  const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-semibold leading-none text-white active:bg-white/20"
 
   return (
     <div className="mx-auto flex w-full max-w-[420px] flex-col px-2" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif" }}>
@@ -498,20 +501,19 @@ export default function PlanetGame() {
             <div className="text-[11px] font-semibold tracking-widest text-indigo-300">NEXT</div>
             <div className="truncate text-sm font-bold leading-tight text-white">{PLANETS[next].name}</div>
           </div>
-          <button type="button" className={btn} aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
-          <button type="button" className={btn} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
           <button type="button" className={btn} aria-label={sound ? "Sound off" : "Sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
           <button type="button" className={btn} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
+          <button type="button" className={btn} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
         </div>
       </div>
 
       {/* banner – fixed height */}
       <div className="flex h-7 shrink-0 items-center justify-center overflow-hidden">
-        <span className="truncate text-base font-bold text-amber-200">{banner}</span>
+        <span className="truncate text-base font-bold text-amber-200">{banner || notice}</span>
       </div>
 
       {/* play field – fixed aspect, never scales with text */}
-      <div className="relative w-full shrink-0 overflow-hidden rounded-3xl border-2 border-teal-300/50 shadow-[0_0_40px_rgba(45,212,191,0.15)]" style={{ aspectRatio: `${W} / ${H}` }}>
+      <div className="relative w-full shrink-0 overflow-hidden rounded-3xl border-2 border-teal-300/50" style={{ aspectRatio: `${W} / ${H}` }}>
         <canvas
           ref={canvasRef}
           width={W}
@@ -587,8 +589,29 @@ export default function PlanetGame() {
                 </div>
                 <div className="mt-3 text-[15px] text-indigo-100">
                   Your best: <strong className="text-amber-200">{fmt(best)}</strong>
-                  {bestDate ? <span className="text-indigo-300"> · {bestDate}</span> : null}
+                  {bestDate ? <span className="text-indigo-300"> · {new Date(`${bestDate}T00:00:00`).toLocaleDateString("en-US")}</span> : null}
+                  {games > 0 ? <span className="text-indigo-300"> · {games} {games === 1 ? "game" : "games"}</span> : null}
                   {savedName ? <span className="text-indigo-300"> · playing as {savedName}</span> : null}
+                </div>
+                <div className="mt-2 flex gap-2">
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value.slice(0, 16))}
+                    placeholder="Your name"
+                    aria-label="Your name for the leaderboard"
+                    className="h-10 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
+                  />
+                  <button type="button" className="h-10 shrink-0 rounded-full bg-white/10 px-4 font-bold text-white"
+                    onClick={() => {
+                      const clean = name.trim().slice(0, 16)
+                      if (clean.length < 2) { setNotice("Pick a name with at least 2 characters."); return }
+                      try { localStorage.setItem("orbidrop-planet-name", clean) } catch { /* ignore */ }
+                      setSavedName(clean)
+                      setNotice(`Playing as ${clean}`)
+                      window.setTimeout(() => setNotice(""), 2500)
+                    }}>
+                    {savedName ? "Rename" : "Save name"}
+                  </button>
                 </div>
                 {boardOffline ? (
                   <p className="mt-3 text-[15px] text-indigo-200">The public leaderboard is offline right now. Your own best score is saved on this device.</p>
@@ -612,7 +635,10 @@ export default function PlanetGame() {
 
       {/* controls – fixed height */}
       <div className="flex h-14 shrink-0 items-center justify-between gap-2">
-        <button type="button" className={btn} onClick={restart} aria-label="Restart">↻ Restart</button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" className={btn} aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
+          <button type="button" className={btn} aria-label="Share result image" onClick={() => void share()}>📤</button>
+        </div>
         <span className="min-w-0 truncate text-sm text-indigo-300">Drag to aim · release to drop</span>
         <button type="button" className="flex h-11 shrink-0 items-center rounded-full bg-teal-400 px-6 text-base font-bold text-[#06231f] active:bg-teal-300" onClick={drop}>
           Drop {PLANETS[current].name}
