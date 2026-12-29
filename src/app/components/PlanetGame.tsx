@@ -601,8 +601,8 @@ export default function PlanetGame() {
             <div className="h-[13px] w-full truncate text-center text-[11px] font-semibold leading-[13px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
           <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
-          <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
           <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
+          <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
         </div>
       </header>
 
@@ -742,14 +742,15 @@ export default function PlanetGame() {
 
       {/* Demo footer: fixed 104px total */}
       <footer className="shrink-0 px-3 pb-2.5 pt-1.5">
-        <div className="flex h-11 items-center justify-center gap-2">
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-xl font-bold leading-none text-[#f2f4ff]" aria-label="Aim left" onClick={() => { ensureAudio(); aimXRef.current = Math.max(WALL_L + PLANETS[current].r, aimXRef.current - 24) }}>‹</button>
-          <button type="button" className="h-10 min-w-0 max-w-[240px] flex-1 truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
+        {/* Share left, Drop exactly centred, leaderboard right: equal side
+            columns keep the Drop button in the middle regardless of the
+            side buttons. */}
+        <div className="grid h-11 grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2">
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-start rounded-full bg-[#121836] text-base leading-none" aria-label="Share" onClick={() => void share()}>📸</button>
+          <button type="button" className="h-10 w-full min-w-0 max-w-[240px] justify-self-center truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
             Drop planet
           </button>
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-xl font-bold leading-none text-[#f2f4ff]" aria-label="Aim right" onClick={() => { ensureAudio(); aimXRef.current = Math.min(WALL_R - PLANETS[current].r, aimXRef.current + 24) }}>›</button>
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-base leading-none" aria-label="Share" onClick={() => void share()}>📸</button>
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-base leading-none" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
         </div>
         <div className="mt-1 flex h-10 items-end overflow-hidden" aria-label="Planet order from Moon to Sun">
           {PLANETS.map((p, i) => {
