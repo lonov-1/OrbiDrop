@@ -722,23 +722,39 @@ export default function PlanetGame() {
     })
     ctx.font = "700 46px Fredoka, sans-serif"
     ctx.fillStyle = "#ffb340"
-    ctx.fillText("orbidrop.com", 540, 1332)
+    ctx.fillText("https://orbidrop.com", 540, 1332)
     const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"))
     if (!blob) return
     const file = new File([blob], "orbidrop-result.png", { type: "image/png" })
+    // Share text always carries the game link, so recipients can play
+    // right away even when an app drops the separate url field.
+    const planetLabel = tier === 0 || tier >= 9 ? `the ${PLANETS[tier].name}` : PLANETS[tier].name
+    const shareText = `I made ${planetLabel} in Orbidrop! Score ${fmt(stateRef.current.score)}. ${tier >= 9 ? "Can you make the Sun too?" : "Can you make the Sun?"} https://orbidrop.com`
+    const shareData: ShareData = { files: [file], title: "Orbidrop", text: shareText, url: "https://orbidrop.com" }
+    const fileShareData: ShareData = { files: [file], title: "Orbidrop", text: shareText }
     try {
-      if (navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: "Orbidrop", text: `I made ${PLANETS[tier].name} in Orbidrop – ${fmt(stateRef.current.score)} points. Can you make the Sun?` })
+      if (navigator.canShare?.(shareData)) {
+        await navigator.share(shareData)
+        return
+      }
+      if (navigator.canShare?.(fileShareData)) {
+        await navigator.share(fileShareData)
         return
       }
       throw new Error("no file share")
-    } catch {
+    } catch (err) {
+      // User dismissed the share sheet: do not download behind their back.
+      if (err instanceof DOMException && err.name === "AbortError") return
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url; a.download = "orbidrop-result.png"; a.click()
       URL.revokeObjectURL(url)
-      setNotice("Result image downloaded.")
-      window.setTimeout(() => setNotice(""), 2500)
+      // Download fallback: copy the share text with the link so it can be
+      // pasted next to the downloaded image.
+      let copied = false
+      try { await navigator.clipboard.writeText(shareText); copied = true } catch { /* clipboard unavailable */ }
+      setNotice(copied ? "Image downloaded · link copied" : "Result image downloaded.")
+      window.setTimeout(() => setNotice(""), 3500)
     }
   }, [])
 
