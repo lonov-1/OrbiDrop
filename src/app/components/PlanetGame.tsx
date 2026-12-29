@@ -18,22 +18,32 @@ const W = 400
 const H = 580
 // Physics: demo base (gravity 1900 px/s^2, mass = r^2, 3 substeps x
 // 3 collision iterations, 100% overlap correction by inverse mass),
-// rebalanced 2026-12-29 after the second playtest review: blind
-// same-column dropping beat targeted play because towers were too
-// stable. Now the container is narrower (walls 26/374, 348 inside),
-// the red line sits lower (170, less headroom for a blind tower),
-// floor friction is almost gone (vx *= 0.998 per substep), tangential
-// friction is 0.01 and planet restitution 0.28, so planets roll and
-// slide off each other instead of stacking in a straight tower.
-// Merge needs real contact (2r, no +2 slack) and chain points are
-// damped (factor 1 + (chain-1)/2, max x3 instead of x5).
-// Simulation (20 seeded games per strategy, exact physics below):
-// blind left edge median 153 drops / 15,675 points / Jupiter 30%,
-// targeted median 212 drops / 25,430 points / Jupiter 50%, Sun 0%.
-// Test criterion kept: blind must stay clearly worse than targeted.
-// Game over is the net danger counter: age > 1.3 s, top above the
+// rebalanced 2026-12-29: blind same-column dropping was still too
+// strong in live play (40 blind drops reached Uranus, 101 reached
+// Saturn), but the danger line and field proportions stay as they
+// are - no play area is given up. Pressure now comes from bigger
+// planets (radii +5%, see planets.ts), a progressive drop pool
+// (small planets fade out, Mars/Venus take over, see randomTier),
+// friction halfway back from the first, too-sticky tuning
+// (floor vx *= 0.96, tangential friction 0.05, restitution 0.22,
+// wall/floor restitution 0.22; before that 0.998 / 0.01 / 0.28)
+// so two equal big planets side by side can still slowly roll
+// together, while a blind tower still crosses the line instead
+// of merging by itself, and a shorter danger timer. Merge needs
+// real contact (2r, no slack) and chain points are damped
+// (factor 1 + (chain-1)/2, max x2.5).
+// Simulation screening (20 seeded games per strategy, exact
+// physics below, greedy targeted bot, same seeds): sticky
+// tuning blind median 88 drops / 10,825 points / Saturn
+// (Jupiter 5/20), targeted 108 / 14,140 / Saturn (Jupiter
+// 9/20); halfway friction blind 86 / 9,520 / Saturn (Jupiter
+// 5/20, game over 20/20), targeted 109 / 15,165 / Saturn
+// (Jupiter 8/20). Blind scores ~63% of targeted and still
+// dies at the line. Simulation is only a screening step; the
+// preview still needs a real playtest.
+// Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
-// decays at dt * 2; game over at > 1.7 s.
+// decays at dt * 2; game over at > 1.35 s.
 const WALL_L = 26
 const WALL_R = W - 26
 const FLOOR_Y = H - 14
@@ -78,40 +88,24 @@ type Popup = { x: number; y: number; text: string; life: number; color: string }
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Drop pool (2026-12-29 second review): Moon 36%, Mercury 33%,
-// Mars 25%, Venus 6% – bigger planets fall a little earlier, so the
-// container fills faster and blind stacking runs out of room.
-// Earth and higher never drop; they are built by merging, so
-// Jupiter stays a reward and the Sun a rare goal (simulation above).
-function randomTier() {
+// Progressive drop pool (2026-12-29): the first drops stay friendly
+// (Moon 36%, Mercury 33%, Mars 25%, Venus 6%), then small planets
+// fade out and bigger ones take over - from drop 25 Moon 14%,
+// Mercury 28%, Mars 40%, Venus 18%; from drop 60 no Moon at all,
+// Mercury 18%, Mars 46%, Venus 36%. The container fills faster
+// late in the run and a blind same-column stack gets blockers it
+// cannot sort, while aimed play can place Mars/Venus on their own
+// kind. Earth and higher never drop; they are built by merging, so
+// Jupiter stays a reward and the Sun a rare goal.
+function randomTier(drops = 0) {
+  const pool = drops >= 60 ? [0, 0.18, 0.46, 0.36] : drops >= 25 ? [0.14, 0.28, 0.40, 0.18] : [0.36, 0.33, 0.25, 0.06]
   const roll = Math.random()
-  if (roll < 0.36) return 0
-  if (roll < 0.69) return 1
-  if (roll < 0.94) return 2
+  let acc = 0
+  for (let tier = 0; tier < pool.length; tier++) {
+    acc += pool[tier]
+    if (roll < acc) return tier
+  }
   return 3
-}
-
-// Optional daily mission: a fresh goal each day, never a lock. The
-// endless game stays fully playable whether the mission is done or not.
-const MISSIONS = [
-  { label: "Make Neptune", tier: 5 },
-  { label: "Reach a ×3 chain", chain: 3 },
-  { label: "Make Uranus", tier: 6 },
-  { label: "Score 15,000 points", score: 15000 },
-  { label: "Make Saturn", tier: 7 },
-  { label: "Reach a ×4 chain", chain: 4 },
-  { label: "Make Jupiter", tier: 8 },
-] as const
-function todaysMission() {
-  const now = new Date()
-  const day = Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86400000)
-  return MISSIONS[day % MISSIONS.length]
-}
-type Mission = (typeof MISSIONS)[number]
-function missionProgress(m: Mission, biggest: number, longestChain: number, score: number) {
-  if ("tier" in m) return { done: biggest >= m.tier, text: biggest >= 0 ? `biggest ${PLANETS[biggest].name}` : "not started" }
-  if ("chain" in m) return { done: longestChain >= m.chain, text: `best chain ×${Math.max(0, longestChain)}` }
-  return { done: score >= m.score, text: `${fmt(score)} pts` }
 }
 
 export default function PlanetGame() {
@@ -125,7 +119,6 @@ export default function PlanetGame() {
   const cooldownStartRef = useRef(0)
   const nextRef = useRef(1)
   const runCountedRef = useRef(false)
-  const missionDoneRef = useRef(false)
   const lastSaveRef = useRef(0)
   const ignoredPointerRef = useRef<number | null>(null)
   const chainRef = useRef({ count: 0, until: 0 })
@@ -168,8 +161,6 @@ export default function PlanetGame() {
   const [finalStats, setFinalStats] = useState({ drops: 0, longestChain: 0, seconds: 0 })
   const [cooldown, setCooldown] = useState(false)
   const [cooldownKey, setCooldownKey] = useState(0)
-  const [longestChain, setLongestChain] = useState(0)
-  const [missionDone, setMissionDone] = useState(false)
   const dangerRef = useRef(false)
   const board = boardCache[tab]
   const entries = board?.entries ?? []
@@ -234,7 +225,7 @@ export default function PlanetGame() {
         const run = JSON.parse(raw) as {
           bodies?: { tier: number; x: number; y: number; vx: number; vy: number }[]
           score?: number; biggest?: number; current?: number; next?: number
-          drops?: number; longestChain?: number; elapsed?: number; missionDone?: boolean
+          drops?: number; longestChain?: number; elapsed?: number
         }
         const bodies = (run.bodies ?? [])
           .filter((b) => Number.isInteger(b.tier) && b.tier >= 0 && b.tier <= 9 && Number.isFinite(b.x) && Number.isFinite(b.y))
@@ -253,7 +244,7 @@ export default function PlanetGame() {
           const restoredScore = Math.max(0, run.score ?? 0)
           stateRef.current.score = restoredScore
           setScore(restoredScore)
-          const restoredBiggest = Math.min(9, Math.max(-1, run.biggest ?? -1))
+          const restoredBiggest = Math.max(Math.min(9, Math.max(-1, run.biggest ?? -1)), ...bodies.map((b) => b.tier))
           stateRef.current.biggest = restoredBiggest
           setBiggest(restoredBiggest)
           if (Number.isInteger(run.current) && (run.current as number) >= 0 && (run.current as number) <= 3) {
@@ -269,10 +260,7 @@ export default function PlanetGame() {
             longestChain: Math.max(0, run.longestChain ?? 0),
             startedAt: performance.now() - Math.max(0, run.elapsed ?? 0) * 1000,
           }
-          setLongestChain(statsRef.current.longestChain)
           runCountedRef.current = true
-          missionDoneRef.current = !!run.missionDone
-          setMissionDone(!!run.missionDone)
           setNotice("Run restored")
           window.setTimeout(() => setNotice(""), 2500)
         }
@@ -298,7 +286,6 @@ export default function PlanetGame() {
         drops: statsRef.current.drops,
         longestChain: statsRef.current.longestChain,
         elapsed: Math.max(0, Math.round((performance.now() - statsRef.current.startedAt) / 1000)),
-        missionDone: missionDoneRef.current,
       }))
     } catch { /* private mode */ }
   }, [])
@@ -464,10 +451,15 @@ export default function PlanetGame() {
       id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 30, pop: 1, angle: 0, born: now, danger: 0,
     })
     statsRef.current.drops += 1
+    // Biggest means biggest planet on the field, dropped ones too.
+    if (tier > stateRef.current.biggest) {
+      stateRef.current.biggest = tier
+      setBiggest(tier)
+    }
     playDrop(tier)
     setCurrent(next)
     currentRef.current = next
-    const upcoming = randomTier()
+    const upcoming = randomTier(statsRef.current.drops + 1)
     setNext(upcoming)
     nextRef.current = upcoming
     saveRun()
@@ -495,9 +487,6 @@ export default function PlanetGame() {
     setNotice("")
     chainRef.current = { count: 0, until: 0 }
     runCountedRef.current = false
-    missionDoneRef.current = false
-    setMissionDone(false)
-    setLongestChain(0)
     try { localStorage.removeItem("orbidrop-planet-run") } catch { /* ignore */ }
     const c = randomTier()
     setCurrent(c)
@@ -536,13 +525,14 @@ export default function PlanetGame() {
       if (active) {
         // Physics: 3 substeps, semi-implicit Euler, gravity 1900,
         // vx *= 0.999 air drag per substep, visual roll angle from vx,
-        // wall restitution 0.35, floor restitution 0.18 with the
-        // 42 px/s rest threshold and almost no floor friction
-        // (vx *= 0.998, planets keep rolling), then 3 collision
-        // iterations with mass = r^2, 100% overlap correction split
-        // by inverse mass, restitution 0.28 and tangential friction
-        // 0.01, both only while approaching – towers slide apart
-        // instead of standing straight (see constants at the top).
+        // wall restitution 0.22, floor restitution 0.22 with the
+        // 42 px/s rest threshold and floor friction (vx *= 0.96),
+        // then 3 collision iterations with mass = r^2, 100% overlap
+        // correction split by inverse mass, restitution 0.22 and
+        // tangential friction 0.05, both only while approaching -
+        // friction halfway back from the too-sticky tuning, so equal
+        // big planets can still slowly roll together, while a blind
+        // tower still grows in its column and crosses the line.
         const sub = 3
         const sdt = dt / sub
         for (let stepI = 0; stepI < sub; stepI++) {
@@ -553,13 +543,13 @@ export default function PlanetGame() {
             b.angle += (b.vx / r) * sdt * 0.85
             b.x += b.vx * sdt
             b.y += b.vy * sdt
-            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.35 }
-            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.35 }
+            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.22 }
+            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.22 }
             if (b.y > FLOOR_Y - r) {
               b.y = FLOOR_Y - r
-              b.vy = -Math.abs(b.vy) * 0.18
+              b.vy = -Math.abs(b.vy) * 0.22
               if (Math.abs(b.vy) < 42) b.vy = 0
-              b.vx *= 0.998
+              b.vx *= 0.96
             }
           }
           for (let iter = 0; iter < 3; iter++) {
@@ -584,10 +574,10 @@ export default function PlanetGame() {
                 if (vn < 0) {
                   const tx = -ny, ty = nx
                   const vt = rvx * tx + rvy * ty
-                  const impulse = (-(1 + 0.28) * vn) / (1 / ma + 1 / mb)
+                  const impulse = (-(1 + 0.22) * vn) / (1 / ma + 1 / mb)
                   a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
                   b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
-                  const friction = (-vt * 0.01) / (1 / ma + 1 / mb)
+                  const friction = (-vt * 0.05) / (1 / ma + 1 / mb)
                   a.vx -= (friction / ma) * tx; a.vy -= (friction / ma) * ty
                   b.vx += (friction / mb) * tx; b.vy += (friction / mb) * ty
                 }
@@ -616,7 +606,7 @@ export default function PlanetGame() {
         // vy = min(avg, 40) - 60. Points are triangular:
         // ((tier * (tier + 1)) / 2) * 10 for the resulting tier,
         // chain factor 1 + (chain-1)/2 (max x3) for merges less
-        // than 1100 ms apart, supernova 5000 x factor.
+        // than 1100 ms apart, factor capped at x2.5, supernova 5000 x factor.
         const used = new Set<number>()
         const spawned: Body[] = []
         for (let i = 0; i < bodies.length; i++) {
@@ -636,10 +626,9 @@ export default function PlanetGame() {
             }
             chainRef.current.until = nowMs + 1100
             const chain = chainRef.current.count
-            const chainFactor = 1 + (chain - 1) / 2
+            const chainFactor = Math.min(2.5, 1 + (chain - 1) / 2)
             if (chain > statsRef.current.longestChain) {
               statsRef.current.longestChain = chain
-              setLongestChain(chain)
             }
             if (tier >= 9) {
               const points = Math.round(5000 * chainFactor)
@@ -687,40 +676,29 @@ export default function PlanetGame() {
           const kept = bodies.filter((b) => !used.has(b.id))
           bodies.length = 0
           bodies.push(...kept, ...spawned)
-          // Daily mission: celebrate the moment it is completed.
-          if (!missionDoneRef.current) {
-            const m = todaysMission()
-            if (missionProgress(m, stateRef.current.biggest, statsRef.current.longestChain, stateRef.current.score).done) {
-              missionDoneRef.current = true
-              setMissionDone(true)
-              setBanner(`🎯 Mission done: ${m.label}!`)
-              window.setTimeout(() => setBanner(""), 3200)
-              vibrate([20, 40, 20, 40, 35])
-            }
-          }
           if (now - lastSaveRef.current > 800) { lastSaveRef.current = now; saveRun() }
         }
-        // Game over, demo rules: a body older than 1.3 s whose top is
-        // above the red line and which moves slower than 300 px/s
-        // accumulates danger += dt; otherwise danger decays at dt * 2.
-        // Past 1.7 s net, the game stops and shows the final score.
+        // Game over: a body older than 1.0 s whose top is above the
+        // red line and which moves slower than 300 px/s accumulates
+        // danger += dt; otherwise danger decays at dt * 2. Past
+        // 1.35 s net, the game stops and shows the final score.
         let dangerNow = false
         let dangerMax = 0
         for (const b of bodies) {
           const r = PLANETS[b.tier].r
           const age = (now - b.born) / 1000
           const speed = Math.hypot(b.vx, b.vy)
-          if (age > 1.3 && b.y - r < DANGER_Y && speed < 300) {
+          if (age > 1.0 && b.y - r < DANGER_Y && speed < 300) {
             b.danger += dt
           } else {
             b.danger = Math.max(0, b.danger - dt * 2)
           }
           dangerMax = Math.max(dangerMax, b.danger)
           if (b.danger > 0.15) dangerNow = true
-          if (b.danger > 1.7) { finishGame(); break }
+          if (b.danger > 1.35) { finishGame(); break }
         }
         if (!stateRef.current.over && dangerNow !== dangerRef.current) { dangerRef.current = dangerNow; setDanger(dangerNow) }
-        const secsLeft = dangerNow ? Math.max(0, 1.7 - dangerMax) : 0
+        const secsLeft = dangerNow ? Math.max(0, 1.35 - dangerMax) : 0
         if (Math.abs(secsLeft - dangerSecsRef.current) > 0.1) { dangerSecsRef.current = secsLeft; setDangerSecs(secsLeft) }
       }
 
@@ -1006,6 +984,7 @@ export default function PlanetGame() {
     // right away even when an app drops the separate url field.
     const planetLabel = tier === 0 || tier >= 9 ? `the ${PLANETS[tier].name}` : PLANETS[tier].name
     const shareText = `I made ${planetLabel} in Orbidrop! Score ${fmt(stateRef.current.score)}. ${tier >= 9 ? "Can you make the Sun too?" : "Can you make the Sun?"} https://orbidrop.com`
+    setToast("Sharing…")
     const shareData: ShareData = { files: [file], title: "Orbidrop", text: shareText, url: "https://orbidrop.com" }
     const fileShareData: ShareData = { files: [file], title: "Orbidrop", text: shareText }
     try {
@@ -1024,7 +1003,11 @@ export default function PlanetGame() {
       throw new Error("no file share")
     } catch (err) {
       // User dismissed the share sheet: do not download behind their back.
-      if (err instanceof DOMException && err.name === "AbortError") return
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setToast("Share cancelled")
+        window.setTimeout(() => setToast(""), 2500)
+        return
+      }
       // No forced download: where the share sheet is unavailable,
       // copy the share text with the game link instead.
       let copied = false
@@ -1058,6 +1041,10 @@ export default function PlanetGame() {
   )
   const btn = "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-sm leading-none text-[#f2f4ff]"
 
+  // Closing a panel recentres the aim, so the drop planet does not
+  // stay parked at the edge where it was before the panel opened.
+  const closePanel = () => { setPanel("none"); aimXRef.current = W / 2 }
+
   const nudge = (dir: number) => {
     if (performance.now() < cooldownRef.current) return
     aimXRef.current = Math.max(WALL_L, Math.min(WALL_R, aimXRef.current + dir * 18))
@@ -1086,7 +1073,7 @@ export default function PlanetGame() {
             <div className="h-[12px] w-full truncate text-center text-[10px] font-semibold leading-[12px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
           <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></>) : icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></>)}</button>
-          <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>{icon(<><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.5" fill="currentColor"/></>)}</button>
+          <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => (panel === "info" ? closePanel() : setPanel("info"))}>{icon(<><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.5" fill="currentColor"/></>)}</button>
           <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? icon(<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>) : icon(<><path d="M9 5v14M15 5v14" strokeWidth="3"/></>)}</button>
         </div>
       </header>
@@ -1100,15 +1087,7 @@ export default function PlanetGame() {
         ) : warning ? (
           <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Careful – the container is almost full!</span>
         ) : (
-          <span className="truncate text-xs text-[#9aa3c7]">
-            {(() => {
-              const m = todaysMission()
-              const prog = missionProgress(m, biggest, longestChain, score)
-              return missionDone || prog.done
-                ? <span className="font-semibold text-teal-300">🎯 Mission done: {m.label} ✓</span>
-                : <>🎯 {m.label} <span className="text-[#6f79a3]">· {prog.text}</span></>
-            })()}
-          </span>
+          <span className="truncate text-xs text-[#9aa3c7]">Merge two of a kind · make the Sun</span>
         )}
       </div>
 
@@ -1175,7 +1154,6 @@ export default function PlanetGame() {
             <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
             <div className="text-base text-indigo-200">Best: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong></div>
             <div className="text-sm text-indigo-300">{finalStats.drops} drops · longest chain ×{Math.max(1, finalStats.longestChain)} · {Math.floor(finalStats.seconds / 60)}:{String(finalStats.seconds % 60).padStart(2, "0")} min</div>
-            {(() => { const m = todaysMission(); const done = ("tier" in m && biggest >= m.tier) || ("chain" in m && finalStats.longestChain >= m.chain) || ("score" in m && score >= m.score); return <div className="text-sm font-semibold text-teal-300">Today&apos;s mission: {m.label} {done ? "✓ done" : ""}</div> })()}
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
             {rank === null && (boardCache.all?.entries.length ?? 0) > 0 && (
               <div className="text-sm font-semibold text-indigo-200">
@@ -1200,11 +1178,11 @@ export default function PlanetGame() {
           </div>
         )}
         {panel !== "none" && (
-          <div className="absolute inset-0 z-40 bg-[#070b18]/60" onClick={() => setPanel("none")}>
+          <div className="absolute inset-0 z-40 bg-[#070b18]/60" onClick={closePanel}>
           <div className="absolute inset-x-3 top-3 max-h-[92%] overflow-y-auto rounded-3xl bg-[#0d1330]/97 p-4 text-white shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div className="text-xl font-bold">{panel === "board" ? "Leaderboard" : "How to play"}</div>
-              <button type="button" className={`${btn} bg-[#121836]`} aria-label="Close" onClick={() => setPanel("none")}>✕</button>
+              <button type="button" className={`${btn} bg-[#121836]`} aria-label="Close" onClick={closePanel}>✕</button>
             </div>
             {panel === "info" ? (
               <div className="mt-2 text-[15px] leading-relaxed text-indigo-100">
@@ -1221,9 +1199,8 @@ export default function PlanetGame() {
                     </li>
                   ))}
                 </ul>
-                <p className="mt-3">Tip: keep big planets low, leave room to roll, and merge in chains – chain points grow up to ×3. Planets slide and roll, so a straight tower will not stand.</p>
-                <p className="mt-3 font-bold text-teal-300">Today&apos;s mission: {todaysMission().label}</p>
-                <p className="mt-1 text-indigo-300">Optional – the endless game never locks. Keyboard: ← → aim (Shift = bigger step), Space drops, P pauses.</p>
+                <p className="mt-3">Tip: keep big planets low, sort same kinds together, and merge in chains – chain points grow up to ×2.5. Planets mostly stay where they land, so aim every drop.</p>
+                <p className="mt-3 text-indigo-300">Bigger planets drop more often the longer a run lasts, so sort early. Keyboard: ← → aim (Shift = bigger step), Space drops, P pauses.</p>
               </div>
             ) : (
               <div className="mt-2">
@@ -1286,7 +1263,7 @@ export default function PlanetGame() {
             <span className="relative">Drop planet</span>
           </button>
           <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move right" disabled={over || paused || panel !== "none"} onClick={() => nudge(1)}>›</button>
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none text-[#f2f4ff]" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>{icon(<><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17v3"/></>)}</button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none text-[#f2f4ff]" aria-label="Leaderboard" onClick={() => (panel === "board" ? closePanel() : setPanel("board"))}>{icon(<><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17v3"/></>)}</button>
         </div>
         <div className="mt-1 flex h-10 items-end overflow-hidden" aria-label="Planet order from Moon to Sun">
           {PLANETS.map((p, i) => {
