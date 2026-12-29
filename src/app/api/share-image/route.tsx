@@ -158,7 +158,7 @@ export async function GET(request: Request) {
           {PLANETS.map((_, i) => planetBall(i, 44 + i * 6, i <= tier ? 1 : 0.3))}
         </div>
         <div style={{ display: "flex", fontSize: 46, fontWeight: 700, color: "#ffb340", marginTop: 26 }}>
-          orbidrop.com
+          https://orbidrop.com
         </div>
       </div>
     ),
