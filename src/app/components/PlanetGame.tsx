@@ -24,19 +24,23 @@ const H = 580
 // are - no play area is given up. Pressure now comes from bigger
 // planets (radii +5%, see planets.ts), a progressive drop pool
 // (small planets fade out, Mars/Venus take over, see randomTier),
-// more friction so a blind tower stays in its column and crosses
-// the line instead of rolling together and merging by itself
-// (floor vx *= 0.92, tangential friction 0.10, restitution 0.16,
-// wall restitution 0.18) and a shorter danger timer. Merge needs
+// friction halfway back from the first, too-sticky tuning
+// (floor vx *= 0.96, tangential friction 0.05, restitution 0.22,
+// wall/floor restitution 0.22; before that 0.998 / 0.01 / 0.28)
+// so two equal big planets side by side can still slowly roll
+// together, while a blind tower still crosses the line instead
+// of merging by itself, and a shorter danger timer. Merge needs
 // real contact (2r, no slack) and chain points are damped
 // (factor 1 + (chain-1)/2, max x2.5).
 // Simulation screening (20 seeded games per strategy, exact
-// physics below, greedy targeted bot): before blind median
-// 139 drops / 15,100 points / Saturn, targeted 185 / 21,965 /
-// Saturn; after blind 86 / 10,250 / Saturn (Jupiter 6/20),
-// targeted 117 / 16,555 / Jupiter (12/20), spread 79 / 7,220 /
-// Uranus. Blind scores ~62% of targeted. Simulation is only a
-// screening step; the preview still needs a real playtest.
+// physics below, greedy targeted bot, same seeds): sticky
+// tuning blind median 88 drops / 10,825 points / Saturn
+// (Jupiter 5/20), targeted 108 / 14,140 / Saturn (Jupiter
+// 9/20); halfway friction blind 86 / 9,520 / Saturn (Jupiter
+// 5/20, game over 20/20), targeted 109 / 15,165 / Saturn
+// (Jupiter 8/20). Blind scores ~63% of targeted and still
+// dies at the line. Simulation is only a screening step; the
+// preview still needs a real playtest.
 // Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
 // decays at dt * 2; game over at > 1.35 s.
@@ -521,14 +525,14 @@ export default function PlanetGame() {
       if (active) {
         // Physics: 3 substeps, semi-implicit Euler, gravity 1900,
         // vx *= 0.999 air drag per substep, visual roll angle from vx,
-        // wall restitution 0.18, floor restitution 0.18 with the
-        // 42 px/s rest threshold and real floor friction
-        // (vx *= 0.92), then 3 collision iterations with mass = r^2,
-        // 100% overlap correction split by inverse mass, restitution
-        // 0.16 and tangential friction 0.10, both only while
-        // approaching - planets mostly stay where they are dropped,
-        // so a blind tower grows in its own column and crosses the
-        // line instead of rolling together and merging by itself.
+        // wall restitution 0.22, floor restitution 0.22 with the
+        // 42 px/s rest threshold and floor friction (vx *= 0.96),
+        // then 3 collision iterations with mass = r^2, 100% overlap
+        // correction split by inverse mass, restitution 0.22 and
+        // tangential friction 0.05, both only while approaching -
+        // friction halfway back from the too-sticky tuning, so equal
+        // big planets can still slowly roll together, while a blind
+        // tower still grows in its column and crosses the line.
         const sub = 3
         const sdt = dt / sub
         for (let stepI = 0; stepI < sub; stepI++) {
@@ -539,13 +543,13 @@ export default function PlanetGame() {
             b.angle += (b.vx / r) * sdt * 0.85
             b.x += b.vx * sdt
             b.y += b.vy * sdt
-            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.18 }
-            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.18 }
+            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.22 }
+            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.22 }
             if (b.y > FLOOR_Y - r) {
               b.y = FLOOR_Y - r
-              b.vy = -Math.abs(b.vy) * 0.18
+              b.vy = -Math.abs(b.vy) * 0.22
               if (Math.abs(b.vy) < 42) b.vy = 0
-              b.vx *= 0.92
+              b.vx *= 0.96
             }
           }
           for (let iter = 0; iter < 3; iter++) {
@@ -570,10 +574,10 @@ export default function PlanetGame() {
                 if (vn < 0) {
                   const tx = -ny, ty = nx
                   const vt = rvx * tx + rvy * ty
-                  const impulse = (-(1 + 0.16) * vn) / (1 / ma + 1 / mb)
+                  const impulse = (-(1 + 0.22) * vn) / (1 / ma + 1 / mb)
                   a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
                   b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
-                  const friction = (-vt * 0.10) / (1 / ma + 1 / mb)
+                  const friction = (-vt * 0.05) / (1 / ma + 1 / mb)
                   a.vx -= (friction / ma) * tx; a.vy -= (friction / ma) * ty
                   b.vx += (friction / mb) * tx; b.vy += (friction / mb) * ty
                 }
