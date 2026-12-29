@@ -1,113 +1,96 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import GameCanvasLoader from "./components/GameCanvasLoader"
-import HomeBodyScroll from "./components/HomeBodyScroll"
-import ScaleToFit from "./components/ScaleToFit"
-import { getDailyChallenge } from "@/lib/dailyChallenge"
+import PlanetGame from "./components/PlanetGame"
+import { PLANETS } from "@/lib/planets"
+import PlanetIcon from "./components/PlanetIcon"
 
-// Day number / target in the social preview must stay current.
-export const revalidate = 3600
+const title = "Orbidrop – Free Planet Merge Game: Drop Planets, Make the Sun"
+const description =
+  "Play Orbidrop free in your browser: drop planets, merge two of a kind into the next bigger planet – from the Moon to the Sun. Endless planet merge game with leaderboard, no download, no account."
 
-export function generateMetadata(): Metadata {
-  const { dayNumber, target } = getDailyChallenge()
-  const title = `Orbidrop #${dayNumber} – Daily Orb Dropping Game, Target ${target}`
-  const description = `Play today's free Orbidrop daily challenge: drop the orbs and stop as close to ${target} as you can. 3 tries, best diff counts – no download, straight in your browser.`
-  return {
+export const metadata: Metadata = {
+  title,
+  description,
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "en_US",
+    url: "https://orbidrop.com",
+    siteName: "Orbidrop",
     title,
     description,
-    alternates: { canonical: "/" },
-    openGraph: {
-      type: "website",
-      locale: "en_US",
-      url: "https://orbidrop.com",
-      siteName: "Orbidrop",
-      title,
-      description,
-      images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: title }]
-    },
-    twitter: {
-      card: "summary_large_image",
-      title,
-      description,
-      images: ["/opengraph-image"]
-    }
-  }
-}
-
-function SiteFooterLinks() {
-  const sep = (
-    <span className="mx-0.5 select-none opacity-35 font-light" aria-hidden>
-      ·
-    </span>
-  )
-
-  return (
-    <footer
-      className="mt-1 flex shrink-0 justify-center"
-      role="contentinfo"
-    >
-      <nav
-        className="flex w-full max-w-full shrink-0 flex-wrap items-center justify-center gap-x-0.5 gap-y-px px-2 py-0.5 text-center text-[10px] font-normal text-gray-400 opacity-45 transition-opacity hover:opacity-80 dark:text-neutral-500"
-        aria-label="Site links"
-      >
-        <Link
-          href="/links"
-          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
-        >
-          How to play &amp; tips
-        </Link>
-        {sep}
-        <Link
-          href="/imprint"
-          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
-        >
-          Imprint
-        </Link>
-        {sep}
-        <Link
-          href="/privacy"
-          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
-        >
-          Privacy Policy
-        </Link>
-        {sep}
-        <Link
-          href="/terms"
-          className="rounded px-1 py-1 font-medium text-inherit no-underline hover:opacity-100 hover:underline"
-        >
-          Terms of Use
-        </Link>
-      </nav>
-    </footer>
-  )
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: title }],
+  },
+  twitter: { card: "summary_large_image", title, description, images: ["/opengraph-image"] },
 }
 
 export default function Home() {
   return (
     <main
-      className={
-        "orbifall-home-shell box-border flex h-[100dvh] flex-col bg-neutral-50 " +
-        "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] dark:bg-neutral-950"
-      }
+      className="box-border bg-[#070b1e] text-white"
+      style={{
+        height: "100dvh",
+        overflowY: "auto",
+        WebkitOverflowScrolling: "touch",
+        fontFamily: "var(--font-fredoka), Fredoka, sans-serif",
+        paddingTop: "env(safe-area-inset-top)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+      }}
     >
-      <HomeBodyScroll />
-      <h1 className="sr-only">Orbidrop – free daily orb dropping game</h1>
+      <section className="flex h-[100dvh] flex-col justify-start">
+        <h1 className="sr-only">Orbidrop – free planet merge game</h1>
+        <PlanetGame />
+        <footer className="flex shrink-0 justify-center pb-2 pt-1">
+          <nav className="flex flex-wrap items-center justify-center gap-x-1 text-[11px] text-indigo-300/70" aria-label="Site links">
+            <Link href="/links" className="rounded px-1.5 py-1 hover:underline">How to play &amp; tips</Link>
+            <span aria-hidden>·</span>
+            <Link href="/imprint" className="rounded px-1.5 py-1 hover:underline">Imprint</Link>
+            <span aria-hidden>·</span>
+            <Link href="/privacy" className="rounded px-1.5 py-1 hover:underline">Privacy Policy</Link>
+            <span aria-hidden>·</span>
+            <Link href="/terms" className="rounded px-1.5 py-1 hover:underline">Terms of Use</Link>
+          </nav>
+        </footer>
+      </section>
 
-      <div className="flex min-h-0 flex-1 flex-col px-3">
-        <div className="mx-auto flex min-h-0 w-full max-w-[420px] flex-1 flex-col gap-2">
-          {/* The visible card is the exactly-sized ScaleToFit outer box.
-              This wrapper only provides the available area; if the card
-              itself stretched to the full viewport height, tall viewports
-              showed a dead dark bar under the jar/button. */}
-          <div className="relative min-h-0 w-full flex-1">
-            <ScaleToFit outerClassName="orbifall-game-card overflow-hidden rounded-2xl bg-white shadow-md dark:bg-neutral-900">
-              <GameCanvasLoader />
-            </ScaleToFit>
-          </div>
-        </div>
-      </div>
-
-      <SiteFooterLinks />
+      <section className="mx-auto w-full max-w-[700px] px-5 pb-16 pt-10 leading-relaxed text-indigo-100">
+        <h2 className="text-2xl font-bold text-white">How to play Orbidrop, the planet merge game</h2>
+        <p className="mt-3">
+          Orbidrop is a free planet merge game you play right in your browser. Drag to aim and
+          release to drop a planet into the container. When two planets of the same kind touch,
+          they merge into the next bigger planet. Keep merging, plan your drops and try to create
+          the Sun – but if your planets pile up above the red line for too long, the game is over.
+        </p>
+        <h3 className="mt-8 text-xl font-bold text-white">Planet order – from the Moon to the Sun</h3>
+        <p className="mt-2">
+          The order is always the same, smallest first, so you learn the real sizes along the way:
+        </p>
+        <ul className="mt-3 space-y-1.5">
+          {PLANETS.map((p, i) => (
+            <li key={p.name} className="flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2.5">
+                <PlanetIcon tier={i} size={22} />
+                <strong className="text-white">{p.name}</strong>
+              </span>
+              <span className="text-indigo-300">⌀ {p.diameterKm.toLocaleString("en-US")} km</span>
+            </li>
+          ))}
+        </ul>
+        <h3 className="mt-8 text-xl font-bold text-white">Tips to make the Sun</h3>
+        <ul className="mt-3 list-disc space-y-2 pl-5">
+          <li>Keep your biggest planets at the bottom and build in one corner.</li>
+          <li>Drop small planets next to matching ones so merges chain together – chains multiply your points up to ×5.</li>
+          <li>Watch the “Next” planet and leave a gap for it instead of filling every space.</li>
+          <li>Two Suns merge into a supernova worth 5,000 points.</li>
+        </ul>
+        <h3 className="mt-8 text-xl font-bold text-white">Free, endless, no account</h3>
+        <p className="mt-2">
+          Orbidrop is an endless drop-and-merge game: no daily limit, no download and no account.
+          Save your score with a name of your choice and compare it on the all-time and weekly
+          leaderboard. It works on phone and desktop – just open orbidrop.com and drop your first
+          planet.
+        </p>
+      </section>
     </main>
   )
 }

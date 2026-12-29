@@ -4,40 +4,48 @@ import { LegalBackLink } from "@/app/components/LegalBackLink"
 export const metadata: Metadata = {
   title: "Privacy Policy",
   description:
-    "Privacy Policy for Orbidrop: how we handle data, hosting, and your rights when you play our browser game.",
-  alternates: {
-    canonical: "/privacy",
-  },
+    "Privacy Policy for Orbidrop: how we handle data, the public leaderboard, hosting, and your rights when you play our browser game.",
+  alternates: { canonical: "/privacy" },
 }
 
 export default function Privacy() {
   return (
     <main
       className="orbifall-legal-main"
-      style={{
-        maxWidth: "700px",
-        margin: "40px auto",
-        padding: "20px",
-        lineHeight: "1.6"
-      }}
+      style={{ maxWidth: "700px", margin: "40px auto", padding: "20px", lineHeight: "1.6" }}
     >
       <LegalBackLink />
       <h1>Privacy Policy</h1>
 
       <p>
         We take your privacy seriously. This website is designed to collect as little
-        personal data as possible.
+        personal data as possible. Orbidrop is a private, non-commercial hobby project.
       </p>
 
       <h3>Data We Process</h3>
       <p>When you use Orbidrop, we may process:</p>
       <ul>
-        <li>Anonymous PlayID</li>
+        <li>Anonymous player ID (random, stored in your browser)</li>
         <li>Game scores and progress</li>
         <li>Technical data (e.g. errors, performance)</li>
         <li>Aggregated, anonymous usage statistics (see &quot;Analytics&quot; below)</li>
       </ul>
       <p>This data is not used to identify you personally.</p>
+
+      <h3>Public Leaderboard</h3>
+      <p>
+        If you choose to save a score to the public leaderboard, we store the name you
+        freely choose (a nickname is enough – please do not use your full real name),
+        your score, your biggest planet, an anonymous player ID and the time of the
+        game. The purpose is only to show the all-time and weekly leaderboard inside
+        the game. No account, email address or password is needed or stored.
+      </p>
+      <p>
+        The legal basis is your consent when you press &quot;Save&quot; (Art. 6(1)(a) GDPR).
+        You can have your leaderboard entry deleted at any time by emailing us at the
+        address below – tell us the name you used and we will remove it. Leaderboard
+        data is stored on servers provided by Supabase.
+      </p>
 
       <h3>Storage</h3>
       <p>
@@ -77,11 +85,12 @@ export default function Privacy() {
       <h3>Cookies</h3>
       <p>
         We do not use tracking cookies, and Vercel Web Analytics works without cookies
-        as well. Only necessary local storage is used to make the game work.
+        as well. Only necessary local storage is used to make the game work (your best
+        score, your chosen leaderboard name and an anonymous player ID).
       </p>
 
       <h3>Purpose</h3>
-      <p>Data is used only to run and improve the game.</p>
+      <p>Data is used only to run and improve the game and to show the leaderboard.</p>
 
       <h3>Your Rights</h3>
       <p>
