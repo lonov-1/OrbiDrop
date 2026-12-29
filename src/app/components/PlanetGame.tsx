@@ -638,7 +638,7 @@ export default function PlanetGame() {
         {paused && !over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#070b18]/80">
             <div className="text-3xl font-bold text-white">Paused</div>
-            <button type="button" className="rounded-full bg-teal-400 px-8 py-3 text-lg font-bold text-[#06231f]" onClick={() => setPaused(false)}>Keep playing</button>
+            <button type="button" className="rounded-full bg-[#ffb340] px-8 py-3 text-lg font-bold text-[#2a1800]" onClick={() => setPaused(false)}>Keep playing</button>
             <button type="button" className="rounded-full bg-white/10 px-8 py-3 text-lg font-bold text-white" onClick={restart}>Restart</button>
           </div>
         )}
@@ -656,11 +656,11 @@ export default function PlanetGame() {
                 aria-label="Your name for the leaderboard"
                 className="h-11 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
               />
-              <button type="button" className="h-11 shrink-0 rounded-full bg-amber-300 px-4 font-bold text-[#3a2a00]" onClick={() => void submitScore()}>Save</button>
+              <button type="button" className="h-11 shrink-0 rounded-full bg-[#ffb340] px-4 font-bold text-[#2a1800]" onClick={() => void submitScore()}>Save</button>
             </div>
             <div className="flex h-6 items-center overflow-hidden text-sm text-indigo-200"><span className="truncate">{notice}</span></div>
             <div className="flex gap-2">
-              <button type="button" className="rounded-full bg-teal-400 px-7 py-3 text-lg font-bold text-[#06231f]" onClick={restart}>Play again</button>
+              <button type="button" className="rounded-full bg-[#ffb340] px-7 py-3 text-lg font-bold text-[#2a1800]" onClick={restart}>Play again</button>
               <button type="button" className="rounded-full bg-white/10 px-7 py-3 text-lg font-bold text-white" onClick={() => void share()}>Share</button>
             </div>
           </div>
@@ -693,7 +693,7 @@ export default function PlanetGame() {
                 <div className="flex gap-2">
                   {(["all", "week"] as const).map((t) => (
                     <button key={t} type="button" onClick={() => setTab(t)}
-                      className={`h-9 flex-1 rounded-full font-bold ${tab === t ? "bg-teal-400 text-[#06231f]" : "bg-white/10 text-white"}`}>
+                      className={`h-9 flex-1 rounded-full font-bold ${tab === t ? "bg-[#ffb340] text-[#2a1800]" : "bg-white/10 text-white"}`}>
                       {t === "all" ? "All time" : "This week"}
                     </button>
                   ))}
@@ -712,7 +712,7 @@ export default function PlanetGame() {
                     aria-label="Your name for the leaderboard"
                     className="h-10 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
                   />
-                  <button type="button" className="h-10 shrink-0 rounded-full bg-white/10 px-4 font-bold text-white"
+                  <button type="button" className="h-10 shrink-0 rounded-full bg-[#ffb340] px-4 font-bold text-[#2a1800]"
                     onClick={() => {
                       const clean = name.trim().slice(0, 16)
                       if (clean.length < 2) { setNotice("Pick a name with at least 2 characters."); return }
