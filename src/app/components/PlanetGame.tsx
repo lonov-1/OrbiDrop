@@ -11,9 +11,17 @@ import { PLANETS } from "@/lib/planets"
 
 
 const W = 400
-const H = 600
-const DANGER_Y = 118
-const DROP_Y = 56
+const H = 580
+const WALL_L = 14
+const WALL_R = 386
+const FLOOR_Y = 566
+const DANGER_Y = 122
+const DROP_Y = 62
+const STARS = Array.from({ length: 110 }, (_, i) => {
+  const seed = Math.sin(i * 127.1 + 311.7) * 43758.5453
+  const seed2 = Math.sin(i * 269.5 + 183.3) * 28001.8384
+  return { x: (seed - Math.floor(seed)) * W, y: (seed2 - Math.floor(seed2)) * H, r: 0.6 + (i % 3) * 0.45, a: 0.25 + (i % 5) * 0.11 }
+})
 
 type Body = {
   id: number
@@ -48,14 +56,14 @@ export default function PlanetGame() {
   const cooldownRef = useRef(0)
   const chainRef = useRef({ count: 0, until: 0 })
   const audioRef = useRef<AudioContext | null>(null)
-  const stateRef = useRef({ paused: false, over: false, sound: true, score: 0, biggest: 0 })
+  const stateRef = useRef({ paused: false, over: false, sound: true, score: 0, biggest: -1 })
 
   const [score, setScore] = useState(0)
   const [best, setBest] = useState(0)
   const [bestDate, setBestDate] = useState("")
   const [current, setCurrent] = useState(0)
   const [next, setNext] = useState(1)
-  const [biggest, setBiggest] = useState(0)
+  const [biggest, setBiggest] = useState(-1)
   const [paused, setPaused] = useState(false)
   const [over, setOver] = useState(false)
   const [sound, setSound] = useState(true)
@@ -69,6 +77,8 @@ export default function PlanetGame() {
   const [rank, setRank] = useState<number | null>(null)
   const [notice, setNotice] = useState("")
   const [games, setGames] = useState(0)
+  const [warning, setWarning] = useState(false)
+  const warningRef = useRef(false)
 
   useEffect(() => { stateRef.current.paused = paused }, [paused])
   useEffect(() => { stateRef.current.over = over }, [over])
@@ -216,7 +226,7 @@ export default function PlanetGame() {
     ensureAudio()
     const tier = current
     const r = PLANETS[tier].r
-    const x = Math.max(r + 2, Math.min(W - r - 2, aimXRef.current))
+    const x = Math.max(WALL_L + r, Math.min(WALL_R - r, aimXRef.current))
     bodiesRef.current.push({
       id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 30, pop: 0, born: now, overSince: null,
     })
@@ -229,7 +239,7 @@ export default function PlanetGame() {
   const restart = useCallback(() => {
     bodiesRef.current = []
     setScore(0)
-    setBiggest(0)
+    setBiggest(-1)
     setOver(false)
     setPaused(false)
     setRank(null)
@@ -269,9 +279,9 @@ export default function PlanetGame() {
           b.x += b.vx * dt
           b.y += b.vy * dt
           const r = PLANETS[b.tier].r
-          if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * 0.4 }
-          if (b.x > W - r) { b.x = W - r; b.vx = -Math.abs(b.vx) * 0.4 }
-          if (b.y > H - r) { b.y = H - r; b.vy = -Math.abs(b.vy) * 0.18; b.vx *= 0.92 }
+          if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.4 }
+          if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.4 }
+          if (b.y > FLOOR_Y - r) { b.y = FLOOR_Y - r; b.vy = -Math.abs(b.vy) * 0.18; b.vx *= 0.92 }
           if (b.pop > 0) b.pop = Math.max(0, b.pop - dt * 3.2)
         }
         for (let iter = 0; iter < 3; iter++) {
@@ -359,31 +369,80 @@ export default function PlanetGame() {
         }
       }
 
+      const warn = bodies.some((b) => now - b.born > 900 && b.y - PLANETS[b.tier].r < DANGER_Y + 24)
+      if (warn !== warningRef.current) { warningRef.current = warn; setWarning(warn) }
+
       // ---- draw ----
       ctx.clearRect(0, 0, W, H)
-      // flat, evenly dark field – no glass reflex, no bar, no dots
-      ctx.fillStyle = "#0b1026"
+      const bg = ctx.createLinearGradient(0, 0, 0, H)
+      bg.addColorStop(0, "#0a1030")
+      bg.addColorStop(0.55, "#070b1e")
+      bg.addColorStop(1, "#0d0a2e")
+      ctx.fillStyle = bg
       ctx.fillRect(0, 0, W, H)
-      // danger line
-      ctx.strokeStyle = "rgba(248,113,113,0.75)"
-      ctx.setLineDash([7, 6])
-      ctx.lineWidth = 2
-      ctx.beginPath(); ctx.moveTo(6, DANGER_Y); ctx.lineTo(W - 6, DANGER_Y); ctx.stroke()
-      ctx.setLineDash([])
-      // aim guide + ghost
-      if (active && now >= cooldownRef.current - 450) {
-        const tier = currentRef.current
-        const r = PLANETS[tier].r
-        const x = Math.max(r + 2, Math.min(W - r - 2, aimXRef.current))
-        ctx.strokeStyle = "rgba(255,255,255,0.28)"
-        ctx.setLineDash([3, 7])
-        ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, H - 8); ctx.stroke()
-        ctx.setLineDash([])
-        drawPlanet(ctx, tier, x, DROP_Y, 1, 0.95)
+      for (const [nx, ny, nr, color] of [[70, 130, 170, "rgba(90,70,200,0.16)"], [340, 420, 190, "rgba(30,140,180,0.13)"], [330, 90, 130, "rgba(200,80,160,0.10)"]] as const) {
+        const nebula = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr)
+        nebula.addColorStop(0, color)
+        nebula.addColorStop(1, "rgba(0,0,0,0)")
+        ctx.fillStyle = nebula
+        ctx.fillRect(nx - nr, ny - nr, nr * 2, nr * 2)
       }
+      for (const star of STARS) {
+        ctx.globalAlpha = star.a
+        ctx.fillStyle = "rgba(230,238,255,1)"
+        ctx.beginPath(); ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); ctx.fill()
+      }
+      ctx.globalAlpha = 1
+      // glass container, exactly as in the demo
+      ctx.beginPath()
+      ctx.roundRect(9, 34, 382, 539, 18)
+      ctx.fillStyle = "rgba(140,170,255,0.055)"
+      ctx.fill()
+      ctx.strokeStyle = warningRef.current ? `rgba(255,90,90,${0.65 + Math.sin(now / 180) * 0.35})` : "rgba(110,220,235,0.55)"
+      ctx.lineWidth = 2.4
+      ctx.stroke()
+      // danger line
+      ctx.strokeStyle = warningRef.current ? "rgba(255,90,90,0.95)" : "rgba(255,120,120,0.4)"
+      ctx.setLineDash([7, 7])
+      ctx.lineWidth = 1.8
+      ctx.beginPath(); ctx.moveTo(WALL_L, DANGER_Y); ctx.lineTo(WALL_R, DANGER_Y); ctx.stroke()
+      ctx.setLineDash([])
       for (const b of bodies) {
         const scale = 1 + b.pop * 0.22 * Math.sin(b.pop * Math.PI)
         drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
+      }
+      // aim guide, ghost at the landing spot, orbiting drop planet
+      if (active && now >= cooldownRef.current - 450) {
+        const tier = currentRef.current
+        const r = PLANETS[tier].r
+        const x = Math.max(WALL_L + r, Math.min(WALL_R - r, aimXRef.current))
+        let landingY = FLOOR_Y - r
+        for (const b of bodies) {
+          const rb = PLANETS[b.tier].r
+          const dx = Math.abs(b.x - x)
+          if (dx < r + rb) landingY = Math.min(landingY, b.y - Math.sqrt((r + rb) ** 2 - dx ** 2))
+        }
+        landingY = Math.max(DROP_Y, landingY)
+        ctx.strokeStyle = "rgba(255,255,255,0.35)"
+        ctx.setLineDash([3, 9])
+        ctx.lineWidth = 2
+        ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, landingY); ctx.stroke()
+        ctx.setLineDash([])
+        drawPlanet(ctx, tier, x, landingY, 1, 0.28)
+        ctx.strokeStyle = "rgba(62,230,216,0.8)"
+        ctx.setLineDash([5, 6])
+        ctx.beginPath(); ctx.arc(x, landingY, r + 3, 0, Math.PI * 2); ctx.stroke()
+        ctx.setLineDash([])
+        const bobY = DROP_Y + Math.sin(now / 420) * 2.5
+        ctx.strokeStyle = "rgba(62,230,216,0.65)"
+        ctx.lineWidth = 1.8
+        ctx.beginPath(); ctx.ellipse(x, bobY, r + 9, (r + 9) * 0.36, -0.35, 0, Math.PI * 2); ctx.stroke()
+        const satAngle = now / 650
+        ctx.fillStyle = "#3ee6d8"
+        ctx.beginPath()
+        ctx.arc(x + Math.cos(satAngle) * (r + 9), bobY + Math.sin(satAngle) * (r + 9) * 0.36, 3, 0, Math.PI * 2)
+        ctx.fill()
+        drawPlanet(ctx, tier, x, bobY, 1, 0.95)
       }
     }
     raf = requestAnimationFrame(step)
@@ -417,7 +476,7 @@ export default function PlanetGame() {
         body: JSON.stringify({
           name: clean,
           score: stateRef.current.score,
-          biggest: stateRef.current.biggest,
+          biggest: Math.max(0, stateRef.current.biggest),
           player_key: localStorage.getItem("orbidrop-planet-player") || "",
         }),
       })
@@ -443,7 +502,7 @@ export default function PlanetGame() {
     ctx.font = "500 52px Fredoka, sans-serif"
     ctx.fillStyle = "#a5b4fc"
     ctx.fillText("planet merge game", 540, 265)
-    const tier = stateRef.current.biggest
+    const tier = Math.max(0, stateRef.current.biggest)
     ctx.save()
     ctx.translate(540, 620)
     ctx.scale(2.6, 2.6)
@@ -482,43 +541,55 @@ export default function PlanetGame() {
     aimXRef.current = ((e.clientX - rect.left) / rect.width) * W
   }
 
-  const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-sm font-semibold leading-none text-white active:bg-white/20"
+  const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base leading-none text-[#f2f4ff]"
+  const planetBg = (tier: number) => `radial-gradient(circle at 35% 30%, ${PLANETS[tier].c1}, ${PLANETS[tier].base} 55%, ${PLANETS[tier].c2})`
 
   return (
-    <div className="mx-auto flex w-full max-w-[420px] flex-col px-2" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif" }}>
-      {/* header – fixed height, text never resizes the field */}
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="truncate text-[11px] font-semibold tracking-widest text-indigo-300">SCORE</div>
-          <div className="truncate text-2xl font-bold leading-none text-white">{fmt(score)}</div>
-        </div>
-        <div className="min-w-0 text-center">
-          <div className="truncate text-[11px] font-semibold tracking-widest text-indigo-300">BEST</div>
-          <div className="truncate text-lg font-bold leading-none text-amber-200">{fmt(Math.max(best, score))}</div>
+    <div className="mx-auto flex min-h-0 w-full max-w-[34rem] flex-1 flex-col" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif", color: "#f2f4ff" }}>
+      {/* Demo header: fixed 76px, no visible title, text never resizes the field */}
+      <header className="flex h-[76px] shrink-0 items-center justify-between gap-2 px-3 py-1">
+        <div className="min-w-0 flex-1">
+          <div className="flex h-7 items-baseline gap-2 overflow-hidden whitespace-nowrap">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-[#9aa3c7]">Score</span>
+            <span className="text-[26px] font-extrabold leading-none tabular-nums text-[#f2f4ff]">{fmt(score)}</span>
+          </div>
+          <div className="h-[15px] truncate text-[11px] leading-[15px] text-[#9aa3c7]">
+            Best: <span className="font-semibold text-[#ffd34d]">{fmt(Math.max(best, score))}</span>
+            {biggest >= 0 ? <span> · Biggest: {PLANETS[biggest].name}</span> : null}
+          </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="mr-1 text-center">
-            <div className="text-[11px] font-semibold tracking-widest text-indigo-300">NEXT</div>
-            <div className="truncate text-sm font-bold leading-tight text-white">{PLANETS[next].name}</div>
+          <div className="flex h-16 w-[54px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[next].name}`}>
+            <div className="text-[9px] font-semibold uppercase leading-none tracking-wide text-[#9aa3c7]">Next</div>
+            <div className="flex h-[30px] w-[30px] items-center justify-center">
+              <span className="block shrink-0 rounded-full" style={{ width: Math.max(14, Math.min(30, PLANETS[next].r * 0.8)), height: Math.max(14, Math.min(30, PLANETS[next].r * 0.8)), background: planetBg(next) }} />
+            </div>
+            <div className="h-[13px] w-full truncate text-center text-[11px] font-semibold leading-[13px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
-          <button type="button" className={btn} aria-label={sound ? "Sound off" : "Sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
-          <button type="button" className={btn} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
-          <button type="button" className={btn} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
+          <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
+          <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
+          <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
         </div>
+      </header>
+
+      {/* Demo hint/banner/warning line: fixed 24px */}
+      <div className="flex h-6 shrink-0 items-center justify-center overflow-hidden px-3 text-center">
+        {banner || notice ? (
+          <span className="truncate text-[15px] font-bold text-[#ffd34d]">{banner || notice}</span>
+        ) : warning ? (
+          <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Careful – the container is almost full!</span>
+        ) : (
+          <span className="truncate text-xs text-[#9aa3c7]">Drag to aim, release to drop!</span>
+        )}
       </div>
 
-      {/* banner – fixed height */}
-      <div className="flex h-7 shrink-0 items-center justify-center overflow-hidden">
-        <span className="truncate text-base font-bold text-amber-200">{banner || notice}</span>
-      </div>
-
-      {/* play field – fixed aspect, never scales with text */}
-      <div className="relative w-full shrink-0 overflow-hidden rounded-3xl border-2 border-teal-300/50" style={{ aspectRatio: `${W} / ${H}` }}>
+      {/* Demo play field: fills remaining height; fixed header/hint/footer keep it stable */}
+      <div className="relative mx-1 min-h-0 flex-1 overflow-hidden rounded-3xl">
         <canvas
           ref={canvasRef}
           width={W}
           height={H}
-          className="block h-full w-full touch-none select-none"
+          className="absolute inset-0 block h-full w-full touch-none select-none"
           aria-label="Orbidrop play field. Drag to aim, release to drop the planet."
           onPointerDown={(e) => { ensureAudio(); pointerX(e) }}
           onPointerMove={(e) => { if (e.buttons > 0 || e.pointerType === "mouse") pointerX(e) }}
@@ -534,7 +605,7 @@ export default function PlanetGame() {
         {over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#070b18]/85 px-6 text-center">
             <div className="text-3xl font-bold text-white">Game over</div>
-            <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[biggest].name}</strong></div>
+            <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[Math.max(0, biggest)].name}</strong></div>
             <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
@@ -557,8 +628,8 @@ export default function PlanetGame() {
         {panel !== "none" && (
           <div className="absolute inset-x-3 top-3 max-h-[92%] overflow-y-auto rounded-3xl bg-[#0d1330]/97 p-4 text-white shadow-xl">
             <div className="flex items-center justify-between">
-              <div className="text-xl font-bold">{panel === "board" ? "🏆 Leaderboard" : "How to play"}</div>
-              <button type="button" className={btn} aria-label="Close" onClick={() => setPanel("none")}>✕</button>
+              <div className="text-xl font-bold">{panel === "board" ? "Leaderboard" : "How to play"}</div>
+              <button type="button" className={`${btn} bg-[#121836]`} aria-label="Close" onClick={() => setPanel("none")}>✕</button>
             </div>
             {panel === "info" ? (
               <div className="mt-2 text-[15px] leading-relaxed text-indigo-100">
@@ -568,7 +639,7 @@ export default function PlanetGame() {
                   {PLANETS.map((p) => (
                     <li key={p.name} className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2">
-                        <span className="inline-block h-4 w-4 shrink-0 rounded-full" style={{ background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})` }} />
+                        <span className="inline-block h-4 w-4 shrink-0 rounded-full" style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }} />
                         {p.name}
                       </span>
                       <span className="text-indigo-300">⌀ {fmt(p.diameterKm)} km</span>
@@ -633,30 +704,30 @@ export default function PlanetGame() {
         )}
       </div>
 
-      {/* controls – fixed height */}
-      <div className="flex h-14 shrink-0 items-center justify-between gap-2">
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" className={btn} aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
-          <button type="button" className={btn} aria-label="Share result image" onClick={() => void share()}>📤</button>
+      {/* Demo footer: fixed 104px total */}
+      <footer className="shrink-0 px-3 pb-2.5 pt-1.5">
+        <div className="flex h-11 items-center justify-center gap-2">
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-xl font-bold leading-none text-[#f2f4ff]" aria-label="Aim left" onClick={() => { ensureAudio(); aimXRef.current = Math.max(WALL_L + PLANETS[current].r, aimXRef.current - 24) }}>‹</button>
+          <button type="button" className="h-10 min-w-0 max-w-[240px] flex-1 truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
+            Drop planet
+          </button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-xl font-bold leading-none text-[#f2f4ff]" aria-label="Aim right" onClick={() => { ensureAudio(); aimXRef.current = Math.min(WALL_R - PLANETS[current].r, aimXRef.current + 24) }}>›</button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-base leading-none" aria-label="Share" onClick={() => void share()}>📸</button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#121836] text-base leading-none" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
         </div>
-        <span className="min-w-0 truncate text-sm text-indigo-300">Drag to aim · release to drop</span>
-        <button type="button" className="flex h-11 shrink-0 items-center rounded-full bg-teal-400 px-6 text-base font-bold text-[#06231f] active:bg-teal-300" onClick={drop}>
-          Drop {PLANETS[current].name}
-        </button>
-      </div>
-
-      {/* evolution chain – fixed height */}
-      <div className="flex h-12 shrink-0 items-center justify-between px-1" aria-label="Planet order from Moon to Sun">
-        {PLANETS.map((p, i) => (
-          <span key={p.name} title={`${p.name} · ⌀ ${fmt(p.diameterKm)} km`}
-            className={`shrink-0 rounded-full ${i <= biggest ? "" : "opacity-35"}`}
-            style={{
-              width: 14 + i * 2.4, height: 14 + i * 2.4,
-              background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})`,
-              boxShadow: i === 7 ? "0 0 0 2px rgba(253,230,138,0.7)" : undefined,
-            }} />
-        ))}
-      </div>
+        <div className="mt-1 flex h-10 items-end overflow-hidden" aria-label="Planet order from Moon to Sun">
+          {PLANETS.map((p, i) => {
+            const reached = i <= biggest
+            const size = 11 + i * 1.7
+            return (
+              <div key={p.name} title={`${p.name} · ⌀ ${fmt(p.diameterKm)} km`} className="flex min-w-0 flex-1 flex-col items-center justify-end">
+                <span className="block shrink-0 rounded-full" style={{ width: size, height: size, opacity: reached ? 1 : 0.32, background: planetBg(i), boxShadow: i === 9 && reached ? "0 0 14px rgba(255,190,60,0.9)" : undefined }} />
+                <span className={`mt-0.5 w-full truncate text-center text-[8px] leading-none ${reached ? "font-bold text-[#f2f4ff]" : "text-[#9aa3c7]"}`}>{p.name}</span>
+              </div>
+            )
+          })}
+        </div>
+      </footer>
     </div>
   )
 }
@@ -682,6 +753,7 @@ function drawPlanet(ctx: CanvasRenderingContext2D, tier: number, x: number, y: n
   }
   const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r)
   g.addColorStop(0, p.c1)
+  g.addColorStop(0.55, p.base)
   g.addColorStop(1, p.c2)
   ctx.fillStyle = g
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()

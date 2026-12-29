@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 export default function Home() {
   return (
     <main
-      className="box-border bg-[#070b18] text-white"
+      className="box-border bg-[#070b1e] text-white"
       style={{
         height: "100dvh",
         overflowY: "auto",
@@ -36,7 +36,7 @@ export default function Home() {
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
     >
-      <section className="flex min-h-[100dvh] flex-col justify-start pt-2">
+      <section className="flex h-[100dvh] flex-col justify-start">
         <h1 className="sr-only">Orbidrop – free planet merge game</h1>
         <PlanetGame />
         <footer className="flex shrink-0 justify-center pb-2 pt-1">
@@ -70,7 +70,7 @@ export default function Home() {
               <span className="flex items-center gap-2.5">
                 <span
                   className="inline-block h-5 w-5 shrink-0 rounded-full"
-                  style={{ background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})` }}
+                  style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }}
                 />
                 <strong className="text-white">{p.name}</strong>
               </span>

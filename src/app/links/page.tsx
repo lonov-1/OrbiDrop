@@ -111,7 +111,7 @@ export default function LinksPage() {
               <span className="flex items-center gap-2.5">
                 <span
                   className="inline-block h-5 w-5 shrink-0 rounded-full"
-                  style={{ background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})` }}
+                  style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }}
                 />
                 <strong>{p.name}</strong>
               </span>

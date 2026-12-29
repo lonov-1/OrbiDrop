@@ -1,14 +1,14 @@
 // Planet order is always the same: smallest first, Moon to Sun,
-// with real diameters for the learning effect.
+// with real diameters for the learning effect. Colors/radii match the demo.
 export const PLANETS = [
-  { name: "Moon", diameterKm: 3475, r: 17, c1: "#e8e8ec", c2: "#9a9aa5", accent: "#6f6f7a" },
-  { name: "Mercury", diameterKm: 4879, r: 22, c1: "#cbb9a6", c2: "#8a7460", accent: "#5f4c3c" },
-  { name: "Mars", diameterKm: 6779, r: 28, c1: "#ff9a66", c2: "#c1440e", accent: "#7c2d12" },
-  { name: "Venus", diameterKm: 12104, r: 35, c1: "#ffe3a3", c2: "#d9a441", accent: "#a86f14" },
-  { name: "Earth", diameterKm: 12742, r: 43, c1: "#7dd3fc", c2: "#1d6fb8", accent: "#22c55e" },
-  { name: "Neptune", diameterKm: 49244, r: 52, c1: "#93c5fd", c2: "#1e40af", accent: "#dbeafe" },
-  { name: "Uranus", diameterKm: 50724, r: 62, c1: "#a5f3fc", c2: "#0e7490", accent: "#ecfeff" },
-  { name: "Saturn", diameterKm: 116460, r: 73, c1: "#fde68a", c2: "#b45309", accent: "#fef3c7" },
-  { name: "Jupiter", diameterKm: 139820, r: 86, c1: "#f5d0a9", c2: "#b45309", accent: "#dc2626" },
-  { name: "Sun", diameterKm: 1392700, r: 100, c1: "#fef08a", c2: "#f97316", accent: "#fff7ed" },
+  { name: "Moon", diameterKm: 3475, r: 15, c1: "#f4f6fb", base: "#c9cedd", c2: "#8b92a8", accent: "#6f6f7a" },
+  { name: "Mercury", diameterKm: 4879, r: 19, c1: "#d8c6b2", base: "#b09a82", c2: "#77634f", accent: "#5f4c3c" },
+  { name: "Mars", diameterKm: 6779, r: 25, c1: "#ffb08a", base: "#e86a3d", c2: "#a63a20", accent: "#7c2d12" },
+  { name: "Venus", diameterKm: 12104, r: 32, c1: "#ffe3b3", base: "#f2b25c", c2: "#c47a2e", accent: "#a86f14" },
+  { name: "Earth", diameterKm: 12742, r: 40, c1: "#8fe0ff", base: "#2f9be8", c2: "#175a9e", accent: "#22c55e" },
+  { name: "Neptune", diameterKm: 49244, r: 50, c1: "#7d9bff", base: "#3b5bdb", c2: "#1e2f7d", accent: "#dbeafe" },
+  { name: "Uranus", diameterKm: 50724, r: 60, c1: "#c8f6f8", base: "#6fd3dd", c2: "#3593a8", accent: "#ecfeff" },
+  { name: "Saturn", diameterKm: 116460, r: 70, c1: "#fbe7b8", base: "#e8c476", c2: "#b3873d", accent: "#fef3c7" },
+  { name: "Jupiter", diameterKm: 139820, r: 84, c1: "#f7ddba", base: "#dfa96e", c2: "#a56a38", accent: "#dc2626" },
+  { name: "Sun", diameterKm: 1392700, r: 98, c1: "#fff3a6", base: "#ffc93d", c2: "#f07d16", accent: "#fff7ed" },
 ] as const
