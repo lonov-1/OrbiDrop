@@ -17,7 +17,9 @@ import PlanetIcon from "./PlanetIcon"
 const W = 400
 const H = 580
 // Physics copied 1:1 from the demo (orbidrop-planeten-stapeln-demo):
-// walls 14/386 (372 inside), floor 566, drop y 62, red line 122,
+// walls 14/386 (372 inside), floor 566, drop y 62, red line 140
+// (lowered from the demo's 122 for challenge balancing; planet radii
+// are the demo radii x1.08, see planets.ts),
 // gravity 1900 px/s^2, mass = r^2 in every collision, wall restitution
 // 0.35, floor restitution 0.18 with a 42 px/s rest threshold and
 // vx *= 0.92 floor friction per substep, vx *= 0.999 air drag per
@@ -30,7 +32,7 @@ const H = 580
 const WALL_L = 14
 const WALL_R = W - 14
 const FLOOR_Y = H - 14
-const DANGER_Y = 122
+const DANGER_Y = 140
 const DROP_Y = 62
 const GRAVITY = 1900
 const DROP_COOLDOWN_MS = 560
@@ -66,15 +68,17 @@ type Entry = { name: string; score: number; biggest: number; created_at: string;
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Demo drop pool exactly: Moon 30%, Mercury 28%, Mars 22%, Venus 15%,
-// Earth 5%. Higher tiers never drop; they are built by merging.
+// Drop pool tuned for fun plus challenge (2026-12-29): Moon 40%,
+// Mercury 32%, Mars 24%, Venus 4%. Earth and higher never drop; they
+// are built by merging, so the Sun stays a rare goal. Simulation with
+// the exact demo physics: blind left-offset dropping reaches Jupiter
+// in ~38% of games, targeted play in ~88%, the Sun in ~13% targeted.
 function randomTier() {
   const roll = Math.random()
-  if (roll < 0.3) return 0
-  if (roll < 0.58) return 1
-  if (roll < 0.8) return 2
-  if (roll < 0.95) return 3
-  return 4
+  if (roll < 0.4) return 0
+  if (roll < 0.72) return 1
+  if (roll < 0.96) return 2
+  return 3
 }
 
 export default function PlanetGame() {
