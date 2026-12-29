@@ -65,6 +65,8 @@ type Body = {
 }
 
 type Entry = { name: string; score: number; biggest: number; created_at: string; mine?: boolean }
+type BoardRange = "all" | "week"
+type BoardData = { entries: Entry[]; offline: boolean }
 
 // Score popup shown at the merge spot, exactly as in the demo.
 type Popup = { x: number; y: number; text: string; life: number; color: string }
@@ -128,9 +130,14 @@ export default function PlanetGame() {
   const [sound, setSound] = useState(true)
   const [banner, setBanner] = useState("")
   const [panel, setPanel] = useState<"none" | "info" | "board">("none")
-  const [tab, setTab] = useState<"all" | "week">("all")
-  const [entries, setEntries] = useState<Entry[]>([])
-  const [boardOffline, setBoardOffline] = useState(false)
+  const [tab, setTab] = useState<BoardRange>("all")
+  // Leaderboard cache per tab, preloaded in the background at game
+  // start (and hydrated from the last visit), so opening the board
+  // shows results instantly instead of a loading state. Opening or
+  // switching tabs only refreshes silently behind the cached list.
+  const [boardCache, setBoardCache] = useState<Partial<Record<BoardRange, BoardData>>>({})
+  const [boardLoadingTabs, setBoardLoadingTabs] = useState<Partial<Record<BoardRange, boolean>>>({})
+  const boardInflightRef = useRef<Set<BoardRange>>(new Set())
   const [name, setName] = useState("")
   const [savedName, setSavedName] = useState("")
   const [rank, setRank] = useState<number | null>(null)
@@ -140,13 +147,17 @@ export default function PlanetGame() {
   const warningRef = useRef(false)
   const [danger, setDanger] = useState(false)
   const [ready, setReady] = useState(false)
-  const [boardLoading, setBoardLoading] = useState(false)
   const [confirmRestart, setConfirmRestart] = useState(false)
   const [toast, setToast] = useState("")
   const [dangerSecs, setDangerSecs] = useState(0)
   const dangerSecsRef = useRef(0)
   const [finalStats, setFinalStats] = useState({ drops: 0, longestChain: 0, seconds: 0 })
   const dangerRef = useRef(false)
+  const board = boardCache[tab]
+  const entries = board?.entries ?? []
+  const boardOffline = board?.offline ?? false
+  // Loading text only when there is nothing cached to show yet.
+  const boardLoading = !board && !!boardLoadingTabs[tab]
 
   useEffect(() => { stateRef.current.paused = paused }, [paused])
   useEffect(() => { stateRef.current.over = over }, [over])
@@ -181,6 +192,13 @@ export default function PlanetGame() {
       setSavedName(n)
       if (!localStorage.getItem("orbidrop-planet-player")) {
         localStorage.setItem("orbidrop-planet-player", crypto.randomUUID())
+      }
+      // Last visit's leaderboard, shown instantly while the fresh
+      // preload runs in the background.
+      const cachedBoard = localStorage.getItem("orbidrop-planet-board-cache")
+      if (cachedBoard) {
+        const parsed = JSON.parse(cachedBoard) as Partial<Record<BoardRange, BoardData>>
+        if (parsed && typeof parsed === "object") setBoardCache(parsed)
       }
     } catch { /* private mode */ }
     aimXRef.current = W / 2
@@ -696,19 +714,43 @@ export default function PlanetGame() {
 
   useEffect(() => { currentRef.current = current }, [current])
 
-  const loadBoard = useCallback(async (which: "all" | "week") => {
-    setBoardLoading(true)
+  const loadBoard = useCallback(async (which: BoardRange) => {
+    if (boardInflightRef.current.has(which)) return
+    boardInflightRef.current.add(which)
+    setBoardLoadingTabs((prev) => ({ ...prev, [which]: true }))
     try {
       const res = await fetch(`/api/leaderboard?range=${which}`, { cache: "no-store" })
       const data = await res.json()
-      if (!res.ok || data.offline) { setBoardOffline(true); setEntries([]); return }
-      setBoardOffline(false)
+      if (!res.ok || data.offline) throw new Error("offline")
       const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
-      setEntries((data.entries as (Entry & { player_key?: string })[]).map((e) => ({ ...e, mine: !!player && e.player_key === player })))
-    } catch { setBoardOffline(true); setEntries([]) }
-    finally { setBoardLoading(false) }
+      const fresh: BoardData = {
+        offline: false,
+        entries: (data.entries as (Entry & { player_key?: string })[]).map((e) => ({
+          name: e.name, score: e.score, biggest: e.biggest, created_at: e.created_at,
+          mine: !!player && e.player_key === player,
+        })),
+      }
+      setBoardCache((prev) => {
+        const next = { ...prev, [which]: fresh }
+        try { localStorage.setItem("orbidrop-planet-board-cache", JSON.stringify(next)) } catch { /* private mode */ }
+        return next
+      })
+    } catch {
+      // A failed refresh keeps the cached list on screen; the
+      // offline note only appears when nothing was ever loaded.
+      setBoardCache((prev) => (prev[which] && !prev[which]?.offline ? prev : { ...prev, [which]: { entries: [], offline: true } }))
+    } finally {
+      boardInflightRef.current.delete(which)
+      setBoardLoadingTabs((prev) => ({ ...prev, [which]: false }))
+    }
   }, [])
 
+  // Preload both tabs in the background as soon as the game starts,
+  // so the leaderboard is already there when it is first opened.
+  useEffect(() => { void loadBoard("all"); void loadBoard("week") }, [loadBoard])
+
+  // Opening the board or switching tabs refreshes silently behind
+  // the cached results.
   useEffect(() => { if (panel === "board") void loadBoard(tab) }, [panel, tab, loadBoard])
 
   const submitScore = useCallback(async () => {
@@ -729,10 +771,11 @@ export default function PlanetGame() {
       })
       const data = await res.json()
       if (!res.ok || data.offline) { setNotice("Leaderboard is offline right now – your score is saved on this device."); return }
+      void loadBoard("all"); void loadBoard("week")
       setRank(typeof data.rank === "number" ? data.rank : null)
       setNotice(data.rank ? `You are #${data.rank} all time!` : "Score saved!")
     } catch { setNotice("Leaderboard is offline right now – your score is saved on this device.") }
-  }, [name])
+  }, [name, loadBoard])
 
   const share = useCallback(async () => {
     // Share image for the planet merge game: score, biggest planet with
