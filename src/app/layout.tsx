@@ -1,36 +1,29 @@
 import type { Metadata, Viewport } from "next"
-import { Geist, Geist_Mono } from "next/font/google"
+import { Fredoka } from "next/font/google"
 import { Analytics } from "@vercel/analytics/react"
 import "./globals.css"
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const fredoka = Fredoka({
+  variable: "--font-fredoka",
   subsets: ["latin"],
-})
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 })
 
 const siteUrl = "https://orbidrop.com"
-const defaultTitle = "Orbidrop – Free Daily Orb Dropping Game"
+const defaultTitle = "Orbidrop – Free Planet Merge Game: Drop Planets, Make the Sun"
 const defaultDescription =
-  "Play Orbidrop free in your browser: drop the orbs, stop as close to today's target number as you can, and beat your friends. New daily challenge, 3 tries, no download."
+  "Play Orbidrop free in your browser: drop planets, merge two of a kind into the next bigger planet – from the Moon to the Sun. Endless planet merge game with leaderboard, no download, no account."
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
-  title: {
-    default: defaultTitle,
-    template: "%s | Orbidrop",
-  },
+  title: { default: defaultTitle, template: "%s | Orbidrop" },
   description: defaultDescription,
   keywords: [
-    "daily game",
-    "daily browser game",
-    "orb dropping game",
+    "planet merge game",
+    "drop planets game",
+    "merge game",
+    "planet game",
     "free browser game",
-    "skill game",
     "physics game",
     "Orbidrop",
   ],
@@ -45,36 +38,15 @@ export const metadata: Metadata = {
     siteName: "Orbidrop",
     title: defaultTitle,
     description: defaultDescription,
-    images: [
-      {
-        url: "/og-image.png",
-        width: 1200,
-        height: 630,
-        alt: "Orbidrop – free daily orb dropping game",
-      },
-    ],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Orbidrop – free planet merge game" }],
   },
-  twitter: {
-    card: "summary_large_image",
-    title: defaultTitle,
-    description: defaultDescription,
-    images: ["/og-image.png"],
-  },
+  twitter: { card: "summary_large_image", title: defaultTitle, description: defaultDescription, images: ["/og-image.png"] },
   manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    title: "Orbidrop",
-    statusBarStyle: "default",
-  },
+  appleWebApp: { capable: true, title: "Orbidrop", statusBarStyle: "black-translucent" },
   robots: {
     index: true,
     follow: true,
-    googleBot: {
-      index: true,
-      follow: true,
-      "max-image-preview": "large",
-      "max-snippet": -1,
-    },
+    googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 },
   },
   icons: {
     icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
@@ -86,7 +58,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#2a9d8f",
+  themeColor: "#070b18",
 }
 
 const structuredDataJsonLd = {
@@ -109,47 +81,26 @@ const structuredDataJsonLd = {
       applicationCategory: "Game",
       operatingSystem: "Any (web browser)",
       gamePlatform: "Web browser",
-      genre: ["Skill game", "Physics game", "Daily game"],
+      genre: ["Merge game", "Physics game", "Puzzle game"],
       playMode: "SinglePlayer",
       inLanguage: "en",
       isAccessibleForFree: true,
-      offers: {
-        "@type": "Offer",
-        price: "0",
-        priceCurrency: "EUR",
-        availability: "https://schema.org/InStock",
-      },
+      offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", availability: "https://schema.org/InStock" },
       image: `${siteUrl}/og-image.png`,
     },
   ],
 }
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" data-theme="dark" className="dark" suppressHydrationWarning>
       <head>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{
-            __html: JSON.stringify(structuredDataJsonLd),
-          }}
-        />
-        {/* Dark mode is the default for everyone, regardless of the system
-            setting; only a manually stored "light" choice opts out. Runs
-            before first paint so there is no flash of the wrong theme. */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){var t=null;try{t=localStorage.getItem("orbifallDarkMode");}catch(e){}var dark=t!=="light";document.documentElement.dataset.theme=dark?"dark":"light";document.documentElement.classList.toggle("dark",dark);document.documentElement.style.colorScheme=dark?"dark":"light";try{var today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Vienna",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());if(today>="2026-12-01"&&today<="2027-01-01"){document.documentElement.dataset.christmas="true";}}catch(e){}})();`,
-          }}
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredDataJsonLd) }}
         />
       </head>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className={`${fredoka.variable} antialiased`} style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif" }}>
         {children}
         <Analytics />
       </body>

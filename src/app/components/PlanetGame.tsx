@@ -1,0 +1,701 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from "react"
+import { PLANETS } from "@/lib/planets"
+
+/**
+ * Orbidrop – planet merge game.
+ * Drop planets into the container; two of the same kind merge into the next
+ * bigger one, always in the same order from the Moon to the Sun.
+ */
+
+
+const W = 400
+const H = 600
+const DANGER_Y = 118
+const DROP_Y = 56
+
+type Body = {
+  id: number
+  tier: number
+  x: number
+  y: number
+  vx: number
+  vy: number
+  pop: number
+  born: number
+  overSince: number | null
+}
+
+type Entry = { name: string; score: number; biggest: number; created_at: string; mine?: boolean }
+
+const fmt = (n: number) => n.toLocaleString("en-US")
+
+function randomTier() {
+  const roll = Math.random()
+  if (roll < 0.38) return 0
+  if (roll < 0.68) return 1
+  if (roll < 0.88) return 2
+  return 3
+}
+
+export default function PlanetGame() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const bodiesRef = useRef<Body[]>([])
+  const idRef = useRef(1)
+  const aimXRef = useRef(W / 2)
+  const currentRef = useRef(0)
+  const cooldownRef = useRef(0)
+  const chainRef = useRef({ count: 0, until: 0 })
+  const audioRef = useRef<AudioContext | null>(null)
+  const stateRef = useRef({ paused: false, over: false, sound: true, score: 0, biggest: 0 })
+
+  const [score, setScore] = useState(0)
+  const [best, setBest] = useState(0)
+  const [bestDate, setBestDate] = useState("")
+  const [current, setCurrent] = useState(0)
+  const [next, setNext] = useState(1)
+  const [biggest, setBiggest] = useState(0)
+  const [paused, setPaused] = useState(false)
+  const [over, setOver] = useState(false)
+  const [sound, setSound] = useState(true)
+  const [banner, setBanner] = useState("")
+  const [panel, setPanel] = useState<"none" | "info" | "board">("none")
+  const [tab, setTab] = useState<"all" | "week">("all")
+  const [entries, setEntries] = useState<Entry[]>([])
+  const [boardOffline, setBoardOffline] = useState(false)
+  const [name, setName] = useState("")
+  const [savedName, setSavedName] = useState("")
+  const [rank, setRank] = useState<number | null>(null)
+  const [notice, setNotice] = useState("")
+
+  useEffect(() => { stateRef.current.paused = paused }, [paused])
+  useEffect(() => { stateRef.current.over = over }, [over])
+  useEffect(() => { stateRef.current.sound = sound }, [sound])
+  useEffect(() => { stateRef.current.score = score }, [score])
+  useEffect(() => { stateRef.current.biggest = biggest }, [biggest])
+
+  useEffect(() => {
+    try {
+      const b = Number(localStorage.getItem("orbidrop-planet-best") || 0)
+      if (b > 0) setBest(b)
+      setBestDate(localStorage.getItem("orbidrop-planet-best-date") || "")
+      const n = localStorage.getItem("orbidrop-planet-name") || ""
+      setName(n)
+      setSavedName(n)
+      if (!localStorage.getItem("orbidrop-planet-player")) {
+        localStorage.setItem("orbidrop-planet-player", crypto.randomUUID())
+      }
+    } catch { /* private mode */ }
+    setCurrent(randomTier())
+    currentRef.current = 0
+    setNext(randomTier())
+  }, [])
+
+  const ensureAudio = useCallback(() => {
+    if (!stateRef.current.sound) return null
+    try {
+      if (!audioRef.current) {
+        const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+        audioRef.current = new AC()
+      }
+      if (audioRef.current.state === "suspended") void audioRef.current.resume()
+      return audioRef.current
+    } catch { return null }
+  }, [])
+
+  const bell = useCallback((freq: number, gainPeak: number, dur = 0.9, delay = 0) => {
+    const ctx = ensureAudio()
+    if (!ctx) return
+    const t = ctx.currentTime + delay
+    const gain = ctx.createGain()
+    const filter = ctx.createBiquadFilter()
+    filter.type = "lowpass"
+    filter.frequency.value = 2400
+    const comp = ctx.createDynamicsCompressor()
+    gain.gain.setValueAtTime(0, t)
+    gain.gain.linearRampToValueAtTime(gainPeak, t + 0.015)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur)
+    ;[1, 2, 2.99].forEach((mult, i) => {
+      const osc = ctx.createOscillator()
+      osc.type = "sine"
+      osc.frequency.value = freq * mult
+      const og = ctx.createGain()
+      og.gain.value = i === 0 ? 1 : i === 1 ? 0.35 : 0.12
+      osc.connect(og).connect(filter)
+      osc.start(t)
+      osc.stop(t + dur + 0.05)
+    })
+    // gentle space echo instead of a full convolver reverb
+    const echo = ctx.createDelay()
+    echo.delayTime.value = 0.16
+    const echoGain = ctx.createGain()
+    echoGain.gain.value = 0.18
+    filter.connect(gain).connect(comp).connect(ctx.destination)
+    gain.connect(echo).connect(echoGain).connect(comp)
+  }, [ensureAudio])
+
+  const playDrop = useCallback((tier: number) => {
+    const ctx = ensureAudio()
+    if (!ctx) return
+    const t = ctx.currentTime
+    // very quiet filtered-noise whoosh
+    const len = Math.floor(ctx.sampleRate * 0.35)
+    const buffer = ctx.createBuffer(1, len, ctx.sampleRate)
+    const data = buffer.getChannelData(0)
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len)
+    const noise = ctx.createBufferSource()
+    noise.buffer = buffer
+    const nf = ctx.createBiquadFilter()
+    nf.type = "bandpass"
+    nf.frequency.setValueAtTime(900, t)
+    nf.frequency.exponentialRampToValueAtTime(320, t + 0.35)
+    const ng = ctx.createGain()
+    ng.gain.setValueAtTime(0, t)
+    ng.gain.linearRampToValueAtTime(0.014, t + 0.06)
+    ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.35)
+    noise.connect(nf).connect(ng).connect(ctx.destination)
+    noise.start(t)
+    // warm gliding tone, bigger planets a little deeper
+    const osc = ctx.createOscillator()
+    osc.type = "sine"
+    const base = 392 - tier * 22
+    osc.frequency.setValueAtTime(base, t)
+    osc.frequency.exponentialRampToValueAtTime(base * 0.82, t + 0.4)
+    const og = ctx.createGain()
+    og.gain.setValueAtTime(0, t)
+    og.gain.linearRampToValueAtTime(0.05, t + 0.08)
+    og.gain.exponentialRampToValueAtTime(0.0001, t + 0.55)
+    osc.connect(og).connect(ctx.destination)
+    osc.start(t)
+    osc.stop(t + 0.6)
+  }, [ensureAudio])
+
+  const playMerge = useCallback((tier: number, chain: number) => {
+    const scale = [261.63, 293.66, 329.63, 392, 440, 523.25, 587.33, 659.25, 783.99, 880]
+    bell(scale[Math.min(tier, 9)], 0.16, 1.1)
+    if (chain > 1) {
+      bell(scale[Math.min(tier + 2, 9)] * 2, 0.07, 0.8, 0.07)
+      bell(scale[Math.min(tier + 4, 9)] * 2, 0.05, 0.8, 0.14)
+    }
+  }, [bell])
+
+  const playGameOver = useCallback(() => {
+    bell(392, 0.12, 1.2)
+    bell(329.63, 0.12, 1.2, 0.22)
+    bell(261.63, 0.14, 1.6, 0.44)
+  }, [bell])
+
+  const finishGame = useCallback(() => {
+    setOver(true)
+    playGameOver()
+    const s = stateRef.current.score
+    try {
+      const prev = Number(localStorage.getItem("orbidrop-planet-best") || 0)
+      if (s > prev) {
+        const today = new Date().toISOString().slice(0, 10)
+        localStorage.setItem("orbidrop-planet-best", String(s))
+        localStorage.setItem("orbidrop-planet-best-date", today)
+        setBest(s)
+        setBestDate(today)
+      }
+      const games = Number(localStorage.getItem("orbidrop-planet-games") || 0) + 1
+      localStorage.setItem("orbidrop-planet-games", String(games))
+    } catch { /* ignore */ }
+  }, [playGameOver])
+
+  const drop = useCallback(() => {
+    if (stateRef.current.paused || stateRef.current.over) return
+    const now = performance.now()
+    if (now < cooldownRef.current) return
+    cooldownRef.current = now + 450
+    ensureAudio()
+    const tier = current
+    const r = PLANETS[tier].r
+    const x = Math.max(r + 2, Math.min(W - r - 2, aimXRef.current))
+    bodiesRef.current.push({
+      id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 30, pop: 0, born: now, overSince: null,
+    })
+    playDrop(tier)
+    setCurrent(next)
+    currentRef.current = next
+    setNext(randomTier())
+  }, [current, next, ensureAudio, playDrop])
+
+  const restart = useCallback(() => {
+    bodiesRef.current = []
+    setScore(0)
+    setBiggest(0)
+    setOver(false)
+    setPaused(false)
+    setRank(null)
+    setBanner("")
+    setNotice("")
+    chainRef.current = { count: 0, until: 0 }
+    const c = randomTier()
+    setCurrent(c)
+    currentRef.current = c
+    setNext(randomTier())
+  }, [])
+
+  useEffect(() => {
+    const onVis = () => { if (document.hidden && !stateRef.current.over) setPaused(true) }
+    document.addEventListener("visibilitychange", onVis)
+    return () => document.removeEventListener("visibilitychange", onVis)
+  }, [])
+
+  // physics + render loop
+  useEffect(() => {
+    let raf = 0
+    let last = performance.now()
+    const step = (now: number) => {
+      raf = requestAnimationFrame(step)
+      const canvas = canvasRef.current
+      if (!canvas) return
+      const ctx = canvas.getContext("2d")
+      if (!ctx) return
+      const dt = Math.min(0.033, (now - last) / 1000)
+      last = now
+      const bodies = bodiesRef.current
+      const active = !stateRef.current.paused && !stateRef.current.over
+
+      if (active) {
+        for (const b of bodies) {
+          b.vy += 1500 * dt
+          b.x += b.vx * dt
+          b.y += b.vy * dt
+          const r = PLANETS[b.tier].r
+          if (b.x < r) { b.x = r; b.vx = Math.abs(b.vx) * 0.4 }
+          if (b.x > W - r) { b.x = W - r; b.vx = -Math.abs(b.vx) * 0.4 }
+          if (b.y > H - r) { b.y = H - r; b.vy = -Math.abs(b.vy) * 0.18; b.vx *= 0.92 }
+          if (b.pop > 0) b.pop = Math.max(0, b.pop - dt * 3.2)
+        }
+        for (let iter = 0; iter < 3; iter++) {
+          for (let i = 0; i < bodies.length; i++) {
+            for (let j = i + 1; j < bodies.length; j++) {
+              const a = bodies[i], b = bodies[j]
+              const ra = PLANETS[a.tier].r, rb = PLANETS[b.tier].r
+              let dx = b.x - a.x, dy = b.y - a.y
+              let dist = Math.hypot(dx, dy)
+              const min = ra + rb
+              if (dist === 0) { dx = 0.1; dy = 0; dist = 0.1 }
+              if (dist < min) {
+                const nx = dx / dist, ny = dy / dist
+                const overlap = (min - dist) / 2
+                a.x -= nx * overlap; a.y -= ny * overlap
+                b.x += nx * overlap; b.y += ny * overlap
+                const rvx = b.vx - a.vx, rvy = b.vy - a.vy
+                const rel = rvx * nx + rvy * ny
+                if (rel < 0) {
+                  const impulse = -rel * 0.55
+                  a.vx -= nx * impulse; a.vy -= ny * impulse
+                  b.vx += nx * impulse; b.vy += ny * impulse
+                }
+                a.vx *= 0.995; b.vx *= 0.995
+              }
+            }
+          }
+        }
+        // merges
+        let merged = true
+        while (merged) {
+          merged = false
+          outer: for (let i = 0; i < bodies.length; i++) {
+            for (let j = i + 1; j < bodies.length; j++) {
+              const a = bodies[i], b = bodies[j]
+              if (a.tier !== b.tier) continue
+              const min = PLANETS[a.tier].r * 2
+              if (Math.hypot(b.x - a.x, b.y - a.y) < min + 1.5) {
+                const tier = a.tier
+                const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+                bodies.splice(j, 1)
+                bodies.splice(i, 1)
+                const nowMs = performance.now()
+                if (nowMs < chainRef.current.until) chainRef.current.count = Math.min(5, chainRef.current.count + 1)
+                else chainRef.current.count = 1
+                chainRef.current.until = nowMs + 900
+                const chain = chainRef.current.count
+                if (tier >= 9) {
+                  setScore((s) => s + 5000 * chain)
+                  setBanner("Supernova! +5,000")
+                } else {
+                  const nt = tier + 1
+                  bodies.push({
+                    id: idRef.current++, tier: nt, x: mx, y: my,
+                    vx: (a.vx + b.vx) / 2, vy: Math.min(a.vy, b.vy) * 0.4,
+                    pop: 1, born: nowMs, overSince: null,
+                  })
+                  setScore((s) => s + (nt + 1) * 10 * chain)
+                  if (nt > stateRef.current.biggest) {
+                    setBiggest(nt)
+                    setBanner(`${PLANETS[nt].name}! ⌀ ${fmt(PLANETS[nt].diameterKm)} km`)
+                    window.setTimeout(() => setBanner(""), 2600)
+                  } else if (chain > 1) {
+                    setBanner(`Chain ×${chain}`)
+                    window.setTimeout(() => setBanner(""), 1200)
+                  }
+                }
+                playMerge(tier, chain)
+                try { navigator.vibrate?.(15) } catch { /* ignore */ }
+                merged = true
+                break outer
+              }
+            }
+          }
+        }
+        // game over: settled above the line for a while
+        for (const b of bodies) {
+          const r = PLANETS[b.tier].r
+          const settled = Math.abs(b.vy) < 60 && now - b.born > 900
+          if (b.y - r < DANGER_Y && settled) {
+            if (b.overSince === null) b.overSince = now
+            else if (now - b.overSince > 2500) { finishGame(); break }
+          } else b.overSince = null
+        }
+      }
+
+      // ---- draw ----
+      ctx.clearRect(0, 0, W, H)
+      const bg = ctx.createLinearGradient(0, 0, 0, H)
+      bg.addColorStop(0, "#0b1026")
+      bg.addColorStop(1, "#131a3a")
+      ctx.fillStyle = bg
+      ctx.fillRect(0, 0, W, H)
+      // danger line
+      ctx.strokeStyle = "rgba(248,113,113,0.75)"
+      ctx.setLineDash([7, 6])
+      ctx.lineWidth = 2
+      ctx.beginPath(); ctx.moveTo(6, DANGER_Y); ctx.lineTo(W - 6, DANGER_Y); ctx.stroke()
+      ctx.setLineDash([])
+      // aim guide + ghost
+      if (active && now >= cooldownRef.current - 450) {
+        const tier = currentRef.current
+        const r = PLANETS[tier].r
+        const x = Math.max(r + 2, Math.min(W - r - 2, aimXRef.current))
+        ctx.strokeStyle = "rgba(255,255,255,0.28)"
+        ctx.setLineDash([3, 7])
+        ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, H - 8); ctx.stroke()
+        ctx.setLineDash([])
+        drawPlanet(ctx, tier, x, DROP_Y, 1, 0.95)
+      }
+      for (const b of bodies) {
+        const scale = 1 + b.pop * 0.22 * Math.sin(b.pop * Math.PI)
+        drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
+      }
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [finishGame, playMerge])
+
+  useEffect(() => { currentRef.current = current }, [current])
+
+  const loadBoard = useCallback(async (which: "all" | "week") => {
+    try {
+      const res = await fetch(`/api/leaderboard?range=${which}`, { cache: "no-store" })
+      const data = await res.json()
+      if (!res.ok || data.offline) { setBoardOffline(true); setEntries([]); return }
+      setBoardOffline(false)
+      const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
+      setEntries((data.entries as (Entry & { player_key?: string })[]).map((e) => ({ ...e, mine: !!player && e.player_key === player })))
+    } catch { setBoardOffline(true); setEntries([]) }
+  }, [])
+
+  useEffect(() => { if (panel === "board") void loadBoard(tab) }, [panel, tab, loadBoard])
+
+  const submitScore = useCallback(async () => {
+    const clean = name.trim().slice(0, 16)
+    if (clean.length < 2) { setNotice("Pick a name with at least 2 characters."); return }
+    try {
+      localStorage.setItem("orbidrop-planet-name", clean)
+      setSavedName(clean)
+      const res = await fetch("/api/leaderboard", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: clean,
+          score: stateRef.current.score,
+          biggest: stateRef.current.biggest,
+          player_key: localStorage.getItem("orbidrop-planet-player") || "",
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || data.offline) { setNotice("Leaderboard is offline right now – your score is saved on this device."); return }
+      setRank(typeof data.rank === "number" ? data.rank : null)
+      setNotice(data.rank ? `You are #${data.rank} all time!` : "Score saved!")
+    } catch { setNotice("Leaderboard is offline right now – your score is saved on this device.") }
+  }, [name])
+
+  const share = useCallback(async () => {
+    const c = document.createElement("canvas")
+    c.width = 1080; c.height = 1350
+    const ctx = c.getContext("2d")
+    if (!ctx) return
+    const bg = ctx.createLinearGradient(0, 0, 0, 1350)
+    bg.addColorStop(0, "#0b1026"); bg.addColorStop(1, "#1b2450")
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, 1080, 1350)
+    ctx.textAlign = "center"
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 110px Fredoka, sans-serif"
+    ctx.fillText("Orbidrop", 540, 190)
+    ctx.font = "500 52px Fredoka, sans-serif"
+    ctx.fillStyle = "#a5b4fc"
+    ctx.fillText("planet merge game", 540, 265)
+    const tier = stateRef.current.biggest
+    ctx.save()
+    ctx.translate(540, 620)
+    ctx.scale(2.6, 2.6)
+    drawPlanet(ctx, tier, 0, 0, 1, 1)
+    ctx.restore()
+    ctx.fillStyle = "#ffffff"
+    ctx.font = "700 84px Fredoka, sans-serif"
+    ctx.fillText(`I made ${PLANETS[tier].name}!`, 540, 1010)
+    ctx.font = "600 72px Fredoka, sans-serif"
+    ctx.fillStyle = "#fde68a"
+    ctx.fillText(`${fmt(stateRef.current.score)} points`, 540, 1115)
+    ctx.font = "500 48px Fredoka, sans-serif"
+    ctx.fillStyle = "#c7d2fe"
+    ctx.fillText("Can you make the Sun? orbidrop.com", 540, 1230)
+    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"))
+    if (!blob) return
+    const file = new File([blob], "orbidrop-result.png", { type: "image/png" })
+    try {
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Orbidrop", text: `I made ${PLANETS[tier].name} in Orbidrop – ${fmt(stateRef.current.score)} points. Can you make the Sun?` })
+        return
+      }
+      throw new Error("no file share")
+    } catch {
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url; a.download = "orbidrop-result.png"; a.click()
+      URL.revokeObjectURL(url)
+      setNotice("Result image downloaded.")
+      window.setTimeout(() => setNotice(""), 2500)
+    }
+  }, [])
+
+  const pointerX = (e: { clientX: number; currentTarget: HTMLElement }) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    aimXRef.current = ((e.clientX - rect.left) / rect.width) * W
+  }
+
+  const btn = "flex h-10 min-w-10 items-center justify-center rounded-full bg-white/10 px-3 text-sm font-semibold text-white active:bg-white/20"
+
+  return (
+    <div className="mx-auto flex w-full max-w-[420px] flex-col px-2" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif" }}>
+      {/* header – fixed height, text never resizes the field */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="truncate text-[11px] font-semibold tracking-widest text-indigo-300">SCORE</div>
+          <div className="truncate text-2xl font-bold leading-none text-white">{fmt(score)}</div>
+        </div>
+        <div className="min-w-0 text-center">
+          <div className="truncate text-[11px] font-semibold tracking-widest text-indigo-300">BEST</div>
+          <div className="truncate text-lg font-bold leading-none text-amber-200">{fmt(Math.max(best, score))}</div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <div className="mr-1 text-center">
+            <div className="text-[11px] font-semibold tracking-widest text-indigo-300">NEXT</div>
+            <div className="truncate text-sm font-bold leading-tight text-white">{PLANETS[next].name}</div>
+          </div>
+          <button type="button" className={btn} aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
+          <button type="button" className={btn} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
+          <button type="button" className={btn} aria-label={sound ? "Sound off" : "Sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
+          <button type="button" className={btn} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
+        </div>
+      </div>
+
+      {/* banner – fixed height */}
+      <div className="flex h-7 shrink-0 items-center justify-center overflow-hidden">
+        <span className="truncate text-base font-bold text-amber-200">{banner}</span>
+      </div>
+
+      {/* play field – fixed aspect, never scales with text */}
+      <div className="relative w-full shrink-0 overflow-hidden rounded-3xl border-2 border-teal-300/50 shadow-[0_0_40px_rgba(45,212,191,0.15)]" style={{ aspectRatio: `${W} / ${H}` }}>
+        <canvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          className="block h-full w-full touch-none select-none"
+          aria-label="Orbidrop play field. Drag to aim, release to drop the planet."
+          onPointerDown={(e) => { ensureAudio(); pointerX(e) }}
+          onPointerMove={(e) => { if (e.buttons > 0 || e.pointerType === "mouse") pointerX(e) }}
+          onPointerUp={(e) => { pointerX(e); drop() }}
+        />
+        {paused && !over && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#070b18]/80">
+            <div className="text-3xl font-bold text-white">Paused</div>
+            <button type="button" className="rounded-full bg-teal-400 px-8 py-3 text-lg font-bold text-[#06231f]" onClick={() => setPaused(false)}>Keep playing</button>
+            <button type="button" className="rounded-full bg-white/10 px-8 py-3 text-lg font-bold text-white" onClick={restart}>Restart</button>
+          </div>
+        )}
+        {over && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#070b18]/85 px-6 text-center">
+            <div className="text-3xl font-bold text-white">Game over</div>
+            <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[biggest].name}</strong></div>
+            <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
+            {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
+            <div className="mt-1 flex w-full max-w-[300px] gap-2">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value.slice(0, 16))}
+                placeholder="Your name"
+                aria-label="Your name for the leaderboard"
+                className="h-11 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
+              />
+              <button type="button" className="h-11 shrink-0 rounded-full bg-amber-300 px-4 font-bold text-[#3a2a00]" onClick={() => void submitScore()}>Save</button>
+            </div>
+            <div className="flex h-6 items-center overflow-hidden text-sm text-indigo-200"><span className="truncate">{notice}</span></div>
+            <div className="flex gap-2">
+              <button type="button" className="rounded-full bg-teal-400 px-7 py-3 text-lg font-bold text-[#06231f]" onClick={restart}>Play again</button>
+              <button type="button" className="rounded-full bg-white/10 px-7 py-3 text-lg font-bold text-white" onClick={() => void share()}>Share</button>
+            </div>
+          </div>
+        )}
+        {panel !== "none" && (
+          <div className="absolute inset-x-3 top-3 max-h-[92%] overflow-y-auto rounded-3xl bg-[#0d1330]/97 p-4 text-white shadow-xl">
+            <div className="flex items-center justify-between">
+              <div className="text-xl font-bold">{panel === "board" ? "🏆 Leaderboard" : "How to play"}</div>
+              <button type="button" className={btn} aria-label="Close" onClick={() => setPanel("none")}>✕</button>
+            </div>
+            {panel === "info" ? (
+              <div className="mt-2 text-[15px] leading-relaxed text-indigo-100">
+                <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but do not cross the red line for too long!</p>
+                <p className="mt-3 font-bold text-white">Planet order (real diameters)</p>
+                <ul className="mt-1 space-y-1">
+                  {PLANETS.map((p) => (
+                    <li key={p.name} className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2">
+                        <span className="inline-block h-4 w-4 shrink-0 rounded-full" style={{ background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})` }} />
+                        {p.name}
+                      </span>
+                      <span className="text-indigo-300">⌀ {fmt(p.diameterKm)} km</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-3">Tip: keep big planets at the bottom and merge in chains for up to ×5 points.</p>
+              </div>
+            ) : (
+              <div className="mt-2">
+                <div className="flex gap-2">
+                  {(["all", "week"] as const).map((t) => (
+                    <button key={t} type="button" onClick={() => setTab(t)}
+                      className={`h-9 flex-1 rounded-full font-bold ${tab === t ? "bg-teal-400 text-[#06231f]" : "bg-white/10 text-white"}`}>
+                      {t === "all" ? "All time" : "This week"}
+                    </button>
+                  ))}
+                </div>
+                <div className="mt-3 text-[15px] text-indigo-100">
+                  Your best: <strong className="text-amber-200">{fmt(best)}</strong>
+                  {bestDate ? <span className="text-indigo-300"> · {bestDate}</span> : null}
+                  {savedName ? <span className="text-indigo-300"> · playing as {savedName}</span> : null}
+                </div>
+                {boardOffline ? (
+                  <p className="mt-3 text-[15px] text-indigo-200">The public leaderboard is offline right now. Your own best score is saved on this device.</p>
+                ) : entries.length === 0 ? (
+                  <p className="mt-3 text-[15px] text-indigo-200">No scores yet – be the first on the list!</p>
+                ) : (
+                  <ol className="mt-3 space-y-1.5">
+                    {entries.map((e, i) => (
+                      <li key={`${e.name}-${i}`} className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 ${e.mine ? "bg-teal-400/20" : "bg-white/5"}`}>
+                        <span className="min-w-0 truncate font-semibold">{i + 1}. {e.name}{e.mine ? " · YOU" : ""}</span>
+                        <span className="shrink-0 text-indigo-200">{PLANETS[Math.min(9, Math.max(0, e.biggest))].name} · <strong className="text-amber-200">{fmt(e.score)}</strong></span>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* controls – fixed height */}
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2">
+        <button type="button" className={btn} onClick={restart} aria-label="Restart">↻ Restart</button>
+        <span className="min-w-0 truncate text-sm text-indigo-300">Drag to aim · release to drop</span>
+        <button type="button" className="flex h-11 shrink-0 items-center rounded-full bg-teal-400 px-6 text-base font-bold text-[#06231f] active:bg-teal-300" onClick={drop}>
+          Drop {PLANETS[current].name}
+        </button>
+      </div>
+
+      {/* evolution chain – fixed height */}
+      <div className="flex h-12 shrink-0 items-center justify-between px-1" aria-label="Planet order from Moon to Sun">
+        {PLANETS.map((p, i) => (
+          <span key={p.name} title={`${p.name} · ⌀ ${fmt(p.diameterKm)} km`}
+            className={`shrink-0 rounded-full ${i <= biggest ? "" : "opacity-35"}`}
+            style={{
+              width: 14 + i * 2.4, height: 14 + i * 2.4,
+              background: `radial-gradient(circle at 32% 30%, ${p.c1}, ${p.c2})`,
+              boxShadow: i === 7 ? "0 0 0 2px rgba(253,230,138,0.7)" : undefined,
+            }} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function drawPlanet(ctx: CanvasRenderingContext2D, tier: number, x: number, y: number, scale: number, alpha: number) {
+  const p = PLANETS[tier]
+  const r = p.r * scale
+  ctx.save()
+  ctx.globalAlpha = alpha
+  if (tier === 9) {
+    const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.45)
+    glow.addColorStop(0, "rgba(249,115,22,0.45)")
+    glow.addColorStop(1, "rgba(249,115,22,0)")
+    ctx.fillStyle = glow
+    ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill()
+  }
+  if (tier === 7) {
+    ctx.strokeStyle = "rgba(253,230,138,0.85)"
+    ctx.lineWidth = Math.max(3, r * 0.16)
+    ctx.beginPath()
+    ctx.ellipse(x, y + r * 0.12, r * 1.45, r * 0.42, -0.18, 0, Math.PI * 2)
+    ctx.stroke()
+  }
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r)
+  g.addColorStop(0, p.c1)
+  g.addColorStop(1, p.c2)
+  ctx.fillStyle = g
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
+  ctx.clip()
+  ctx.fillStyle = p.accent
+  ctx.globalAlpha = alpha * 0.55
+  if (tier === 0 || tier === 1) {
+    for (const [cx, cy, cr] of [[-0.35, -0.2, 0.18], [0.3, 0.25, 0.24], [0.05, -0.45, 0.13], [-0.15, 0.45, 0.15]] as const) {
+      ctx.beginPath(); ctx.arc(x + cx * r, y + cy * r, cr * r, 0, Math.PI * 2); ctx.fill()
+    }
+  } else if (tier === 4) {
+    for (const [cx, cy, cr] of [[-0.4, -0.25, 0.34], [0.35, 0.1, 0.3], [-0.05, 0.5, 0.26]] as const) {
+      ctx.beginPath(); ctx.arc(x + cx * r, y + cy * r, cr * r, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.fillStyle = "#ffffff"
+    ctx.globalAlpha = alpha * 0.8
+    ctx.beginPath(); ctx.ellipse(x, y - r * 0.88, r * 0.45, r * 0.2, 0, 0, Math.PI * 2); ctx.fill()
+  } else if (tier === 8) {
+    for (let i = -2; i <= 2; i++) {
+      ctx.fillRect(x - r, y + i * r * 0.36 - r * 0.09, r * 2, r * 0.18)
+    }
+    ctx.fillStyle = "#dc2626"
+    ctx.globalAlpha = alpha * 0.9
+    ctx.beginPath(); ctx.ellipse(x + r * 0.35, y + r * 0.3, r * 0.28, r * 0.17, 0, 0, Math.PI * 2); ctx.fill()
+  } else {
+    ctx.beginPath(); ctx.ellipse(x - r * 0.2, y + r * 0.35, r * 0.75, r * 0.22, -0.25, 0, Math.PI * 2); ctx.fill()
+    ctx.beginPath(); ctx.ellipse(x + r * 0.25, y - r * 0.4, r * 0.6, r * 0.18, -0.2, 0, Math.PI * 2); ctx.fill()
+  }
+  ctx.restore()
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.strokeStyle = "rgba(255,255,255,0.25)"
+  ctx.lineWidth = 1.5
+  ctx.beginPath(); ctx.arc(x, y, r - 0.75, 0, Math.PI * 2); ctx.stroke()
+  if (r >= 34) {
+    ctx.fillStyle = "rgba(255,255,255,0.92)"
+    ctx.font = `600 ${Math.max(11, r * 0.3)}px Fredoka, sans-serif`
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(p.name, x, y)
+  }
+  ctx.restore()
+}
