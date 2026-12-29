@@ -16,33 +16,24 @@ import PlanetIcon from "./PlanetIcon"
 // never stretched to the wrapper's width or height independently.
 const W = 400
 const H = 580
-// Container narrowed one tick (372 -> 360 wide) so the pile gets
-// dangerous earlier and two Jupiters no longer lie flat side by side.
-const WALL_L = 20
-const WALL_R = 380
-const FLOOR_Y = 566
-// Red line lower again (132 -> 140): the usable container height is
-// 426, so a full container ends the game sooner and the Sun stays a
-// rare, real goal instead of a near-certainty.
-const DANGER_Y = 140
+// Physics copied 1:1 from the demo (orbidrop-planeten-stapeln-demo):
+// walls 14/386 (372 inside), floor 566, drop y 62, red line 122,
+// gravity 1900 px/s^2, mass = r^2 in every collision, wall restitution
+// 0.35, floor restitution 0.18 with a 42 px/s rest threshold and
+// vx *= 0.92 floor friction per substep, vx *= 0.999 air drag per
+// substep, planet restitution and tangential friction both 0.12 and
+// only while approaching, 3 substeps x 3 collision iterations,
+// 100% overlap correction split by inverse mass, no speed cap,
+// no sleeping, no ceiling. Game over is the demo's net danger counter:
+// age > 1.3 s, top above the line and speed < 300 px/s accumulate
+// danger += dt, otherwise it decays at dt * 2; game over at > 1.7 s.
+const WALL_L = 14
+const WALL_R = W - 14
+const FLOOR_Y = H - 14
+const DANGER_Y = 122
 const DROP_Y = 62
-// Game over: a planet whose top stays above the red line ends the game.
-// Freshly dropped or merged planets get a short grace period first (they
-// start above the line), then the warning runs for DANGER_LIMIT_MS. The
-// timer must NOT depend on velocity: a planet resting on a wobbling pile
-// keeps jittering past any speed threshold, which used to reset the old
-// timer forever and let players play on above the line.
-const DANGER_GRACE_MS = 1000
-const DANGER_LIMIT_MS = 2000
-// Weighted physics, like the demo felt: mass grows with planet area, so
-// the Sun weighs about 54 Moons. Small planets can no longer shove big
-// ones sideways along the floor, and big planets squeeze small ones into
-// gaps instead of balancing on them. Friction is much lower than the old
-// sticky damping (planets roll and towers topple), but grows with tier so
-// big planets anchor the pile while small ones roll into gaps.
-const GRAVITY = 2150
-const DROP_COOLDOWN_MS = 650
-const planetMass = (tier: number) => (PLANETS[tier].r / PLANETS[0].r) ** 2
+const GRAVITY = 1900
+const DROP_COOLDOWN_MS = 560
 
 function fieldView(width: number, height: number) {
   const scale = Math.min(width / W, height / H)
@@ -66,26 +57,24 @@ type Body = {
   vx: number
   vy: number
   pop: number
+  angle: number
   born: number
-  overSince: number | null
+  danger: number
 }
 
 type Entry = { name: string; score: number; biggest: number; created_at: string; mine?: boolean }
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Only the four smallest planets drop, never Earth or bigger, and Venus
-// is rare (1%, about one drop in a hundred) so Earth cannot be bought
-// cheaply with a dropped Venus. 57/31/11/1 is worth 1.71 Moon-values per
-// drop on average, so even in theory the Sun needs about 299 drops;
-// in play it has to be built up merge by merge, and blind dropping into
-// one corner no longer merges its way to Neptune on its own.
+// Demo drop pool exactly: Moon 30%, Mercury 28%, Mars 22%, Venus 15%,
+// Earth 5%. Higher tiers never drop; they are built by merging.
 function randomTier() {
   const roll = Math.random()
-  if (roll < 0.57) return 0
-  if (roll < 0.88) return 1
-  if (roll < 0.99) return 2
-  return 3
+  if (roll < 0.3) return 0
+  if (roll < 0.58) return 1
+  if (roll < 0.8) return 2
+  if (roll < 0.95) return 3
+  return 4
 }
 
 export default function PlanetGame() {
@@ -277,17 +266,10 @@ export default function PlanetGame() {
     const tier = current
     const r = PLANETS[tier].r
     const x = Math.max(WALL_L + r, Math.min(WALL_R - r, aimXRef.current))
-    // Never spawn inside another planet: spamming drops used to overlap
-    // planets and squeeze one under the floor. Wait a beat instead; the
-    // planet is not consumed and the aim guide stays visible.
-    const blocked = bodiesRef.current.some(
-      (b) => Math.hypot(b.x - x, b.y - DROP_Y) < (r + PLANETS[b.tier].r) * 0.72,
-    )
-    if (blocked) { cooldownRef.current = now + 150; return }
     cooldownRef.current = now + DROP_COOLDOWN_MS
     ensureAudio()
     bodiesRef.current.push({
-      id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 40, pop: 0, born: now, overSince: null,
+      id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 30, pop: 1, angle: 0, born: now, danger: 0,
     })
     playDrop(tier)
     setCurrent(next)
@@ -340,167 +322,157 @@ export default function PlanetGame() {
       const active = !stateRef.current.paused && !stateRef.current.over
 
       if (active) {
-        // Two substeps so fast planets cannot tunnel into the pile, and
-        // every positional correction is split by inverse mass and capped:
-        // a Moon hitting Jupiter moves itself, not Jupiter, and no merge
-        // pop can fling a small planet across the field.
-        const substeps = 2
-        const sdt = dt / substeps
-        for (let sub = 0; sub < substeps; sub++) {
+        // Demo physics, exactly: 3 substeps, semi-implicit Euler,
+        // gravity 1900, vx *= 0.999 per substep, visual roll angle from
+        // vx, wall restitution 0.35, floor restitution 0.18 with the
+        // 42 px/s rest threshold and vx *= 0.92 floor friction, then
+        // 3 collision iterations with mass = r^2, 100% overlap
+        // correction split by inverse mass, restitution 0.12 and
+        // tangential friction 0.12, both only while approaching.
+        const sub = 3
+        const sdt = dt / sub
+        for (let stepI = 0; stepI < sub; stepI++) {
           for (const b of bodies) {
+            const r = PLANETS[b.tier].r
             b.vy += GRAVITY * sdt
-            const drag = Math.exp((-0.1 * sdt) / Math.sqrt(planetMass(b.tier)))
-            b.vx *= drag
-            b.vy *= Math.exp(-0.02 * sdt)
-            const speed = Math.hypot(b.vx, b.vy)
-            if (speed > 950) { b.vx = (b.vx / speed) * 950; b.vy = (b.vy / speed) * 950 }
+            b.vx *= 0.999
+            b.angle += (b.vx / r) * sdt * 0.85
             b.x += b.vx * sdt
             b.y += b.vy * sdt
-            if (b.pop > 0) b.pop = Math.max(0, b.pop - sdt * 3.2)
-          }
-          for (let iter = 0; iter < 4; iter++) {
-            // Clamp inside the container every iteration, so collisions
-            // can never push a planet under the floor or through a wall.
-            for (const b of bodies) {
-              const r = PLANETS[b.tier].r
-              if (b.x < WALL_L + r) { b.x = WALL_L + r; if (b.vx < 0) b.vx = -b.vx * 0.32 }
-              if (b.x > WALL_R - r) { b.x = WALL_R - r; if (b.vx > 0) b.vx = -b.vx * 0.32 }
-              if (b.y > FLOOR_Y - r) {
-                b.y = FLOOR_Y - r
-                if (b.vy > 0) b.vy = -b.vy * 0.24 * Math.max(0.35, 1 - b.tier * 0.09)
-                if (Math.abs(b.vy) < 25) b.vy = 0
-                // Weak rolling resistance, stronger for big planets:
-                // small ones roll into gaps, big ones stay anchored.
-                b.vx *= Math.exp(-(0.8 + b.tier * 0.3) * sdt)
-                if (Math.abs(b.vx) < 4) b.vx = 0
-              }
-              if (b.y < r + 4) { b.y = r + 4; if (b.vy < 0) b.vy = 0 }
+            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.35 }
+            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.35 }
+            if (b.y > FLOOR_Y - r) {
+              b.y = FLOOR_Y - r
+              b.vy = -Math.abs(b.vy) * 0.18
+              if (Math.abs(b.vy) < 42) b.vy = 0
+              b.vx *= 0.92
             }
+          }
+          for (let iter = 0; iter < 3; iter++) {
             for (let i = 0; i < bodies.length; i++) {
               for (let j = i + 1; j < bodies.length; j++) {
                 const a = bodies[i], b = bodies[j]
                 const ra = PLANETS[a.tier].r, rb = PLANETS[b.tier].r
                 let dx = b.x - a.x, dy = b.y - a.y
-                let dist = Math.hypot(dx, dy)
                 const min = ra + rb
-                if (dist === 0) { dx = 0.1; dy = 0; dist = 0.1 }
-                if (dist >= min) continue
+                if (dx * dx + dy * dy >= min * min) continue
+                let dist = Math.hypot(dx, dy)
+                if (dist < 0.01) { dx = (Math.random() - 0.5) * 2; dy = -1; dist = 1 }
                 const nx = dx / dist, ny = dy / dist
-                const ima = 1 / planetMass(a.tier), imb = 1 / planetMass(b.tier)
-                const imSum = ima + imb
-                const correction = Math.min((min - dist) * 0.85, 7)
-                a.x -= nx * correction * (ima / imSum); a.y -= ny * correction * (ima / imSum)
-                b.x += nx * correction * (imb / imSum); b.y += ny * correction * (imb / imSum)
+                const ma = ra * ra, mb = rb * rb
+                const overlap = min - dist
+                a.x -= nx * overlap * (mb / (ma + mb))
+                a.y -= ny * overlap * (mb / (ma + mb))
+                b.x += nx * overlap * (ma / (ma + mb))
+                b.y += ny * overlap * (ma / (ma + mb))
                 const rvx = b.vx - a.vx, rvy = b.vy - a.vy
-                const rel = rvx * nx + rvy * ny
-                let jn = 0
-                if (rel < 0) {
-                  const restitution = 0.16 * Math.max(0.3, 1 - Math.max(a.tier, b.tier) * 0.08)
-                  jn = (-(1 + restitution) * rel) / imSum
-                  a.vx -= jn * ima * nx; a.vy -= jn * ima * ny
-                  b.vx += jn * imb * nx; b.vy += jn * imb * ny
+                const vn = rvx * nx + rvy * ny
+                if (vn < 0) {
+                  const tx = -ny, ty = nx
+                  const vt = rvx * tx + rvy * ty
+                  const impulse = (-(1 + 0.12) * vn) / (1 / ma + 1 / mb)
+                  a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
+                  b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
+                  const friction = (-vt * 0.12) / (1 / ma + 1 / mb)
+                  a.vx -= (friction / ma) * tx; a.vy -= (friction / ma) * ty
+                  b.vx += (friction / mb) * tx; b.vy += (friction / mb) * ty
                 }
-                // Tangential friction: low enough that planets roll off
-                // balances and towers topple, higher for big planets so
-                // they anchor instead of sliding away under small ones.
-                const tx = -ny, ty = nx
-                const vt = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty
-                const mu = 0.15 + Math.max(a.tier, b.tier) * 0.02
-                const maxFriction = mu * Math.abs(jn) + (4 / imSum) * Math.min(1, Math.abs(vt) / 60)
-                const jt = Math.max(-maxFriction, Math.min(maxFriction, (-vt / imSum) * 0.75))
-                a.vx -= jt * ima * tx; a.vy -= jt * ima * ty
-                b.vx += jt * imb * tx; b.vy += jt * imb * ty
               }
             }
-          }
-          // Final clamp: the last collision pass must not leave a planet
-          // rendered under the floor or inside a wall.
-          for (const b of bodies) {
-            const r = PLANETS[b.tier].r
-            b.x = Math.max(WALL_L + r, Math.min(WALL_R - r, b.x))
-            b.y = Math.min(FLOOR_Y - r, b.y)
-          }
-        }
-        // merges
-        let merged = true
-        while (merged) {
-          merged = false
-          outer: for (let i = 0; i < bodies.length; i++) {
-            for (let j = i + 1; j < bodies.length; j++) {
-              const a = bodies[i], b = bodies[j]
-              if (a.tier !== b.tier) continue
-              const min = PLANETS[a.tier].r * 2
-              if (Math.hypot(b.x - a.x, b.y - a.y) < min + 1.5) {
-                const tier = a.tier
-                const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
-                bodies.splice(j, 1)
-                bodies.splice(i, 1)
-                const nowMs = performance.now()
-                if (nowMs < chainRef.current.until) chainRef.current.count = Math.min(5, chainRef.current.count + 1)
-                else chainRef.current.count = 1
-                chainRef.current.until = nowMs + 900
-                const chain = chainRef.current.count
-                if (tier >= 9) {
-                  stateRef.current.score += 5000 * chain
-                  setScore(stateRef.current.score)
-                  setBanner("Supernova! +5,000")
-                  window.setTimeout(() => setBanner(""), 2600)
-                } else {
-                  const nt = tier + 1
-                  const nr = PLANETS[nt].r
-                  let mvx = (a.vx + b.vx) / 2
-                  let mvy = Math.max(-160, Math.min(240, Math.min(a.vy, b.vy) * 0.4))
-                  const mspeed = Math.hypot(mvx, mvy)
-                  if (mspeed > 240) { mvx = (mvx / mspeed) * 240; mvy = (mvy / mspeed) * 240 }
-                  bodies.push({
-                    id: idRef.current++, tier: nt,
-                    x: Math.max(WALL_L + nr, Math.min(WALL_R - nr, mx)),
-                    y: Math.min(FLOOR_Y - nr, my),
-                    vx: mvx, vy: mvy,
-                    pop: 1, born: nowMs, overSince: null,
-                  })
-                  stateRef.current.score += (nt + 1) * 10 * chain
-                  setScore(stateRef.current.score)
-                  if (nt > stateRef.current.biggest) {
-                    stateRef.current.biggest = nt
-                    setBiggest(nt)
-                    setBanner(`${PLANETS[nt].name}! ⌀ ${fmt(PLANETS[nt].diameterKm)} km`)
-                    window.setTimeout(() => setBanner(""), 2600)
-                  } else if (chain > 1) {
-                    setBanner(`Chain ×${chain}`)
-                    window.setTimeout(() => setBanner(""), 1200)
-                  }
-                }
-                playMerge(tier, chain)
-                try { navigator.vibrate?.(15) } catch { /* ignore */ }
-                merged = true
-                break outer
-              }
+            for (const b of bodies) {
+              const r = PLANETS[b.tier].r
+              b.x = Math.max(WALL_L + r, Math.min(WALL_R - r, b.x))
+              b.y = Math.min(FLOOR_Y - r, b.y)
             }
           }
         }
-        // Game over: any planet that stays with its top above the red
-        // line past the grace period starts the warning timer; if it is
-        // still above the line when the timer runs out, the game stops
-        // and shows the final score. Dipping back below the line (for
-        // example after a merge frees space) resets the timer.
+        for (const b of bodies) {
+          if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 4.5)
+        }
+        // Merges, demo rules: once per frame after the physics, same
+        // tier within 2r + 2, each body at most one merge per frame,
+        // new bodies are not rechecked until the next frame. New
+        // planet at the midpoint, vx averaged, vy = min(avg, 40) - 60.
+        // Points are triangular: ((tier * (tier + 1)) / 2) * 10 for
+        // the resulting tier, chain multiplier up to x5 for merges
+        // less than 1100 ms apart, supernova 5000 x multiplier.
+        const used = new Set<number>()
+        const spawned: Body[] = []
+        for (let i = 0; i < bodies.length; i++) {
+          for (let j = i + 1; j < bodies.length; j++) {
+            const a = bodies[i], b = bodies[j]
+            if (used.has(a.id) || used.has(b.id)) continue
+            if (a.tier !== b.tier) continue
+            if (Math.hypot(b.x - a.x, b.y - a.y) > PLANETS[a.tier].r * 2 + 2) continue
+            used.add(a.id); used.add(b.id)
+            const tier = a.tier
+            const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
+            const nowMs = performance.now()
+            if (nowMs - (chainRef.current.until - 1100) < 1100 && chainRef.current.count > 0) {
+              chainRef.current.count = Math.min(5, chainRef.current.count + 1)
+            } else {
+              chainRef.current.count = 1
+            }
+            chainRef.current.until = nowMs + 1100
+            const chain = chainRef.current.count
+            if (tier >= 9) {
+              stateRef.current.score += 5000 * chain
+              setScore(stateRef.current.score)
+              setBanner("Supernova! +5,000")
+              window.setTimeout(() => setBanner(""), 2600)
+            } else {
+              const nt = tier + 1
+              const nr = PLANETS[nt].r
+              spawned.push({
+                id: idRef.current++, tier: nt,
+                x: Math.max(WALL_L + nr, Math.min(WALL_R - nr, mx)),
+                y: Math.min(FLOOR_Y - nr, my),
+                vx: (a.vx + b.vx) / 2,
+                vy: Math.min((a.vy + b.vy) / 2, 40) - 60,
+                pop: 0, angle: 0, born: nowMs, danger: 0,
+              })
+              stateRef.current.score += ((nt * (nt + 1)) / 2) * 10 * chain
+              setScore(stateRef.current.score)
+              if (nt > stateRef.current.biggest) {
+                stateRef.current.biggest = nt
+                setBiggest(nt)
+                setBanner(`${PLANETS[nt].name}! ⌀ ${fmt(PLANETS[nt].diameterKm)} km`)
+                window.setTimeout(() => setBanner(""), 2600)
+              } else if (chain > 1) {
+                setBanner(`Chain ×${chain}`)
+                window.setTimeout(() => setBanner(""), 1200)
+              }
+            }
+            playMerge(tier, chain)
+            try { navigator.vibrate?.(15) } catch { /* ignore */ }
+          }
+        }
+        if (used.size > 0) {
+          const kept = bodies.filter((b) => !used.has(b.id))
+          bodies.length = 0
+          bodies.push(...kept, ...spawned)
+        }
+        // Game over, demo rules: a body older than 1.3 s whose top is
+        // above the red line and which moves slower than 300 px/s
+        // accumulates danger += dt; otherwise danger decays at dt * 2.
+        // Past 1.7 s net, the game stops and shows the final score.
         let dangerNow = false
         for (const b of bodies) {
           const r = PLANETS[b.tier].r
-          if (b.y - r >= DANGER_Y) {
-            b.overSince = null
-          } else if (now - b.born >= DANGER_GRACE_MS) {
-            dangerNow = true
-            if (b.overSince === null) b.overSince = now
-            else if (now - b.overSince >= DANGER_LIMIT_MS) { finishGame(); break }
+          const age = (now - b.born) / 1000
+          const speed = Math.hypot(b.vx, b.vy)
+          if (age > 1.3 && b.y - r < DANGER_Y && speed < 300) {
+            b.danger += dt
+          } else {
+            b.danger = Math.max(0, b.danger - dt * 2)
           }
-          // Within the grace period a fresh planet neither starts nor
-          // resets the timer: it starts above the line by design.
+          if (b.danger > 0.15) dangerNow = true
+          if (b.danger > 1.7) { finishGame(); break }
         }
         if (!stateRef.current.over && dangerNow !== dangerRef.current) { dangerRef.current = dangerNow; setDanger(dangerNow) }
       }
 
-      const warn = !stateRef.current.over && (dangerRef.current || bodies.some((b) => now - b.born > DANGER_GRACE_MS && b.y - PLANETS[b.tier].r < DANGER_Y + 24))
+      const warn = !stateRef.current.over && dangerRef.current
       if (warn !== warningRef.current) { warningRef.current = warn; setWarning(warn) }
 
       // ---- draw ----
@@ -547,7 +519,7 @@ export default function PlanetGame() {
       ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY)
       // glass container, exactly as in the demo
       ctx.beginPath()
-      ctx.roundRect(15, 34, 370, 539, 18)
+      ctx.roundRect(9, 34, 382, 539, 18)
       ctx.fillStyle = "rgba(140,170,255,0.055)"
       ctx.fill()
       ctx.strokeStyle = warningRef.current ? `rgba(255,90,90,${0.65 + Math.sin(now / 180) * 0.35})` : "rgba(110,220,235,0.55)"
@@ -560,11 +532,12 @@ export default function PlanetGame() {
       ctx.beginPath(); ctx.moveTo(WALL_L, DANGER_Y); ctx.lineTo(WALL_R, DANGER_Y); ctx.stroke()
       ctx.setLineDash([])
       for (const b of bodies) {
-        const scale = 1 + b.pop * 0.22 * Math.sin(b.pop * Math.PI)
+        const easeOutBack = (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2)
+        const scale = b.pop >= 1 ? 1 : (0.55 + 0.45 * easeOutBack(b.pop)) * (1 + Math.sin(b.pop * Math.PI * 2.4) * (1 - b.pop) * 0.17)
         drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
       }
       // aim guide, ghost at the landing spot, orbiting drop planet
-      if (active && now >= cooldownRef.current - DROP_COOLDOWN_MS + 180) {
+      if (active && now >= cooldownRef.current) {
         const tier = currentRef.current
         const r = PLANETS[tier].r
         const x = Math.max(WALL_L + r, Math.min(WALL_R - r, aimXRef.current))
@@ -572,20 +545,22 @@ export default function PlanetGame() {
         for (const b of bodies) {
           const rb = PLANETS[b.tier].r
           const dx = Math.abs(b.x - x)
-          if (dx < r + rb) landingY = Math.min(landingY, b.y - Math.sqrt((r + rb) ** 2 - dx ** 2))
+          if (dx < r + rb) {
+            const contactY = b.y - Math.sqrt((r + rb) ** 2 - dx ** 2)
+            if (contactY > DROP_Y) landingY = Math.min(landingY, contactY)
+          }
         }
-        landingY = Math.max(DROP_Y, landingY)
         ctx.strokeStyle = "rgba(255,255,255,0.35)"
         ctx.setLineDash([3, 9])
         ctx.lineWidth = 2
         ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, landingY); ctx.stroke()
         ctx.setLineDash([])
-        drawPlanet(ctx, tier, x, landingY, 1, 0.28)
+        drawPlanet(ctx, tier, x, landingY, 1, 0.28 + 0.1 * Math.sin(now * 0.005))
         ctx.strokeStyle = "rgba(62,230,216,0.8)"
         ctx.setLineDash([5, 6])
         ctx.beginPath(); ctx.arc(x, landingY, r + 3, 0, Math.PI * 2); ctx.stroke()
         ctx.setLineDash([])
-        const bobY = DROP_Y + Math.sin(now / 420) * 2.5
+        const bobY = DROP_Y + Math.sin(now * 0.003) * 2.5
         ctx.strokeStyle = "rgba(62,230,216,0.65)"
         ctx.lineWidth = 1.8
         ctx.beginPath(); ctx.ellipse(x, bobY, r + 9, (r + 9) * 0.36, -0.35, 0, Math.PI * 2); ctx.stroke()
@@ -697,7 +672,7 @@ export default function PlanetGame() {
   const btn = "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-sm leading-none text-[#f2f4ff]"
 
   const nudge = (dir: number) => {
-    aimXRef.current = Math.max(WALL_L, Math.min(WALL_R, aimXRef.current + dir * 18))
+    aimXRef.current = Math.max(WALL_L, Math.min(WALL_R, aimXRef.current + dir * 26))
   }
 
   return (
