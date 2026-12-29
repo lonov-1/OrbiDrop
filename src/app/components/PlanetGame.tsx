@@ -655,6 +655,10 @@ export default function PlanetGame() {
   }, [name])
 
   const share = useCallback(async () => {
+    // Share image for the planet merge game: score, biggest planet with
+    // its face, the Moon-to-Sun chain and orbidrop.com. No daily, no
+    // target number, no personal data.
+    try { await document.fonts.load("700 110px Fredoka") } catch { /* fall back to sans-serif */ }
     const c = document.createElement("canvas")
     c.width = 1080; c.height = 1350
     const ctx = c.getContext("2d")
@@ -662,28 +666,63 @@ export default function PlanetGame() {
     const bg = ctx.createLinearGradient(0, 0, 0, 1350)
     bg.addColorStop(0, "#0b1026"); bg.addColorStop(1, "#1b2450")
     ctx.fillStyle = bg; ctx.fillRect(0, 0, 1080, 1350)
+    // Deterministic star field, like the play field background.
+    let seed = 42
+    const rand = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648 }
+    for (let i = 0; i < 160; i++) {
+      ctx.globalAlpha = 0.25 + rand() * 0.75
+      ctx.fillStyle = "#ffffff"
+      ctx.beginPath()
+      ctx.arc(rand() * 1080, rand() * 1350, 1 + rand() * 2.4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.globalAlpha = 1
     ctx.textAlign = "center"
     ctx.fillStyle = "#ffffff"
-    ctx.font = "700 110px Fredoka, sans-serif"
-    ctx.fillText("Orbidrop", 540, 190)
+    ctx.font = "700 118px Fredoka, sans-serif"
+    ctx.fillText("Orbidrop", 540, 180)
     ctx.font = "500 52px Fredoka, sans-serif"
     ctx.fillStyle = "#a5b4fc"
-    ctx.fillText("planet merge game", 540, 265)
+    ctx.fillText("planet merge game", 540, 252)
     const tier = Math.max(0, stateRef.current.biggest)
+    // Biggest planet, normalised to the same big size whatever the tier,
+    // drawn with the sharp in-game face and patterns.
+    const targetR = 235
     ctx.save()
-    ctx.translate(540, 620)
-    ctx.scale(2.6, 2.6)
+    ctx.translate(540, 565)
+    ctx.scale(targetR / PLANETS[tier].r, targetR / PLANETS[tier].r)
     drawPlanet(ctx, tier, 0, 0, 1, 1)
     ctx.restore()
     ctx.fillStyle = "#ffffff"
-    ctx.font = "700 84px Fredoka, sans-serif"
-    ctx.fillText(`I made ${PLANETS[tier].name}!`, 540, 1010)
-    ctx.font = "600 72px Fredoka, sans-serif"
-    ctx.fillStyle = "#fde68a"
-    ctx.fillText(`${fmt(stateRef.current.score)} points`, 540, 1115)
-    ctx.font = "500 48px Fredoka, sans-serif"
+    ctx.font = "700 88px Fredoka, sans-serif"
+    ctx.fillText(`I made ${PLANETS[tier].name}!`, 540, 935)
+    // Score in a yellow pill, the Drop-button accent (#ffb340).
+    const scoreText = `${fmt(stateRef.current.score)} points`
+    ctx.font = "700 76px Fredoka, sans-serif"
+    const pillW = ctx.measureText(scoreText).width + 110
+    ctx.fillStyle = "#ffb340"
+    ctx.beginPath()
+    ctx.roundRect(540 - pillW / 2, 975, pillW, 118, 59)
+    ctx.fill()
+    ctx.fillStyle = "#2a1800"
+    ctx.fillText(scoreText, 540, 1058)
+    ctx.font = "500 50px Fredoka, sans-serif"
     ctx.fillStyle = "#c7d2fe"
-    ctx.fillText("Can you make the Sun? orbidrop.com", 540, 1230)
+    ctx.fillText(tier >= 9 ? "Can you make the Sun too?" : "Can you make the Sun?", 540, 1170)
+    // Planet chain Moon to Sun, reached planets full, the rest dimmed.
+    const chainY = 1262
+    PLANETS.forEach((planet, i) => {
+      const x = 108 + i * 96
+      const r = 17 + i * 2.6
+      ctx.save()
+      ctx.translate(x, chainY)
+      ctx.scale(r / planet.r, r / planet.r)
+      drawPlanet(ctx, i, 0, 0, 1, i <= tier ? 1 : 0.3)
+      ctx.restore()
+    })
+    ctx.font = "700 46px Fredoka, sans-serif"
+    ctx.fillStyle = "#ffb340"
+    ctx.fillText("orbidrop.com", 540, 1332)
     const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/png"))
     if (!blob) return
     const file = new File([blob], "orbidrop-result.png", { type: "image/png" })
