@@ -30,8 +30,9 @@ const H = 580
 // so two equal big planets side by side can still slowly roll
 // together, while a blind tower still crosses the line instead
 // of merging by itself, and a shorter danger timer. Merge needs
-// real contact (2r, no slack) and chain points are damped
-// (factor 1 + (chain-1)/2, max x2.5).
+// contact plus a small slack (2r * 1.03 + 1, see the merge check
+// below) so planets that already touch optically also merge;
+// chain points are damped (factor 1 + (chain-1)/2, max x2.5).
 // Simulation screening (20 seeded games per strategy, exact
 // physics below, greedy targeted bot, same seeds): sticky
 // tuning blind median 88 drops / 10,825 points / Saturn
@@ -39,8 +40,12 @@ const H = 580
 // 9/20); halfway friction blind 86 / 9,520 / Saturn (Jupiter
 // 5/20, game over 20/20), targeted 109 / 15,165 / Saturn
 // (Jupiter 8/20). Blind scores ~63% of targeted and still
-// dies at the line. Simulation is only a screening step; the
-// preview still needs a real playtest.
+// dies at the line. With the merge slack, same simulation:
+// blind 90 drops / 10,910 / Saturn (Jupiter 6/20), targeted
+// 122 / 18,505 / Jupiter (Jupiter 13/20), Sun 0/20 both, game
+// over 20/20 both - blind stays at ~59% of targeted. Simulation
+// is only a screening step; the preview still needs a real
+// playtest.
 // Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
 // decays at dt * 2; game over at > 1.35 s.
@@ -600,7 +605,16 @@ export default function PlanetGame() {
         }
         popupsRef.current = popupsRef.current.filter((p) => p.life > 0)
         // Merges: once per frame after the physics, same tier in
-        // real contact (within 2r, no slack), each body at most one
+        // contact plus a small slack (within 2r * 1.03 + 1). The
+        // drawn circle is exactly r (outline inside), but the
+        // solver separates resting planets to exactly 2r and a
+        // third body can leave a sub-pixel gap, and the pop
+        // animation draws a fresh planet up to ~5% bigger - so
+        // planets could look touching without merging. The slack
+        // (Moon +2.1, Venus +3.2, Saturn +5.9, Sun +7.8 logical
+        // px) covers that without merging across a visible gap.
+        // Saturn's ring (1.38r) and the Sun's rays (1.24r) stay
+        // decoration beyond the body. Each body at most one
         // merge per frame, new bodies are not rechecked until the
         // next frame. New planet at the midpoint, vx averaged,
         // vy = min(avg, 40) - 60. Points are triangular:
@@ -614,7 +628,7 @@ export default function PlanetGame() {
             const a = bodies[i], b = bodies[j]
             if (used.has(a.id) || used.has(b.id)) continue
             if (a.tier !== b.tier) continue
-            if (Math.hypot(b.x - a.x, b.y - a.y) > PLANETS[a.tier].r * 2) continue
+            if (Math.hypot(b.x - a.x, b.y - a.y) > PLANETS[a.tier].r * 2 * 1.03 + 1) continue
             used.add(a.id); used.add(b.id)
             const tier = a.tier
             const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
