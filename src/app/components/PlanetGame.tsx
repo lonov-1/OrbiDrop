@@ -17,9 +17,9 @@ import PlanetIcon from "./PlanetIcon"
 const W = 400
 const H = 580
 // Physics copied 1:1 from the demo (orbidrop-planeten-stapeln-demo):
-// walls 14/386 (372 inside), floor 566, drop y 62, red line 140
+// walls 14/386 (372 inside), floor 566, drop y 62, red line 148
 // (lowered from the demo's 122 for challenge balancing; planet radii
-// are the demo radii x1.08, see planets.ts),
+// are the demo radii x1.10, see planets.ts),
 // gravity 1900 px/s^2, mass = r^2 in every collision, wall restitution
 // 0.35, floor restitution 0.18 with a 42 px/s rest threshold and
 // vx *= 0.92 floor friction per substep, vx *= 0.999 air drag per
@@ -32,7 +32,7 @@ const H = 580
 const WALL_L = 14
 const WALL_R = W - 14
 const FLOOR_Y = H - 14
-const DANGER_Y = 140
+const DANGER_Y = 148
 const DROP_Y = 62
 const GRAVITY = 1900
 const DROP_COOLDOWN_MS = 560
@@ -66,24 +66,31 @@ type Body = {
 
 type Entry = { name: string; score: number; biggest: number; created_at: string; mine?: boolean }
 
+// Score popup shown at the merge spot, exactly as in the demo.
+type Popup = { x: number; y: number; text: string; life: number; color: string }
+
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Drop pool tuned for fun plus challenge (2026-12-29): Moon 40%,
-// Mercury 32%, Mars 24%, Venus 4%. Earth and higher never drop; they
-// are built by merging, so the Sun stays a rare goal. Simulation with
-// the exact demo physics: blind left-offset dropping reaches Jupiter
-// in ~38% of games, targeted play in ~88%, the Sun in ~13% targeted.
+// Drop pool tuned for fun plus challenge (2026-12-29, made a bit
+// harder after the Sun fell in the first live game): Moon 42%,
+// Mercury 33%, Mars 23%, Venus 2%. Earth and higher never drop; they
+// are built by merging, so the Sun stays a goal for several games,
+// not the first. Simulation with the exact demo physics (40 games
+// per strategy): blind left-offset dropping reaches Jupiter in 30%
+// of games, targeted play in 55%, the Sun in 3% targeted; median
+// targeted game 207 drops / 35,460 points (before: 222 / 40,520).
 function randomTier() {
   const roll = Math.random()
-  if (roll < 0.4) return 0
-  if (roll < 0.72) return 1
-  if (roll < 0.96) return 2
+  if (roll < 0.42) return 0
+  if (roll < 0.75) return 1
+  if (roll < 0.98) return 2
   return 3
 }
 
 export default function PlanetGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const bodiesRef = useRef<Body[]>([])
+  const popupsRef = useRef<Popup[]>([])
   const idRef = useRef(1)
   const aimXRef = useRef(W / 2)
   const currentRef = useRef(0)
@@ -283,6 +290,7 @@ export default function PlanetGame() {
 
   const restart = useCallback(() => {
     bodiesRef.current = []
+    popupsRef.current = []
     stateRef.current.over = false
     stateRef.current.score = 0
     stateRef.current.biggest = -1
@@ -393,6 +401,12 @@ export default function PlanetGame() {
         for (const b of bodies) {
           if (b.pop < 1) b.pop = Math.min(1, b.pop + dt * 4.5)
         }
+        // Score popups float up and fade, exactly as in the demo.
+        for (const p of popupsRef.current) {
+          p.life -= dt
+          p.y -= 42 * dt
+        }
+        popupsRef.current = popupsRef.current.filter((p) => p.life > 0)
         // Merges, demo rules: once per frame after the physics, same
         // tier within 2r + 2, each body at most one merge per frame,
         // new bodies are not rechecked until the next frame. New
@@ -420,10 +434,14 @@ export default function PlanetGame() {
             chainRef.current.until = nowMs + 1100
             const chain = chainRef.current.count
             if (tier >= 9) {
-              stateRef.current.score += 5000 * chain
+              const points = 5000 * chain
+              stateRef.current.score += points
               setScore(stateRef.current.score)
-              setBanner("Supernova! +5,000")
-              window.setTimeout(() => setBanner(""), 2600)
+              popupsRef.current.push({
+                x: mx, y: my,
+                text: chain > 1 ? `SUPERNOVA +${points} ×${chain}` : `SUPERNOVA +${points}`,
+                life: 1.6, color: "#ffd34d",
+              })
             } else {
               const nt = tier + 1
               const nr = PLANETS[nt].r
@@ -435,16 +453,19 @@ export default function PlanetGame() {
                 vy: Math.min((a.vy + b.vy) / 2, 40) - 60,
                 pop: 0, angle: 0, born: nowMs, danger: 0,
               })
-              stateRef.current.score += ((nt * (nt + 1)) / 2) * 10 * chain
+              const points = ((nt * (nt + 1)) / 2) * 10 * chain
+              stateRef.current.score += points
               setScore(stateRef.current.score)
+              popupsRef.current.push({
+                x: mx, y: my - nr - 6,
+                text: chain > 1 ? `+${points} ×${chain} chain!` : `+${points}`,
+                life: 1.1, color: chain > 1 ? "#3ee6d8" : "#ffe9b0",
+              })
               if (nt > stateRef.current.biggest) {
                 stateRef.current.biggest = nt
                 setBiggest(nt)
                 setBanner(`${PLANETS[nt].name}! ⌀ ${fmt(PLANETS[nt].diameterKm)} km`)
                 window.setTimeout(() => setBanner(""), 2600)
-              } else if (chain > 1) {
-                setBanner(`Chain ×${chain}`)
-                window.setTimeout(() => setBanner(""), 1200)
               }
             }
             playMerge(tier, chain)
@@ -540,6 +561,21 @@ export default function PlanetGame() {
         const scale = b.pop >= 1 ? 1 : (0.55 + 0.45 * easeOutBack(b.pop)) * (1 + Math.sin(b.pop * Math.PI * 2.4) * (1 - b.pop) * 0.17)
         drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
       }
+      // score popups at the merge spot, exactly as in the demo:
+      // Fredoka 700 21px, dark outline, fading while floating up.
+      // Drawn on the canvas inside the field, so the field and the
+      // layout around it never jump.
+      ctx.textAlign = "center"
+      for (const p of popupsRef.current) {
+        ctx.globalAlpha = Math.min(1, p.life * 1.6)
+        ctx.font = "700 21px 'Fredoka', system-ui, sans-serif"
+        ctx.fillStyle = p.color
+        ctx.strokeStyle = "rgba(10,12,40,0.65)"
+        ctx.lineWidth = 4
+        ctx.strokeText(p.text, p.x, p.y)
+        ctx.fillText(p.text, p.x, p.y)
+      }
+      ctx.globalAlpha = 1
       // aim guide, ghost at the landing spot, orbiting drop planet
       if (active && now >= cooldownRef.current) {
         const tier = currentRef.current
