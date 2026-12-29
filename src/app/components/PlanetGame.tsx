@@ -19,8 +19,19 @@ const H = 580
 const WALL_L = 14
 const WALL_R = 386
 const FLOOR_Y = 566
-const DANGER_Y = 122
+// Red line a little lower than the first demo (122 -> 132): the usable
+// container height shrinks from 444 to 434, so a full container ends the
+// game sooner and the Sun stays a real goal.
+const DANGER_Y = 132
 const DROP_Y = 62
+// Game over: a planet whose top stays above the red line ends the game.
+// Freshly dropped or merged planets get a short grace period first (they
+// start above the line), then the warning runs for DANGER_LIMIT_MS. The
+// timer must NOT depend on velocity: a planet resting on a wobbling pile
+// keeps jittering past any speed threshold, which used to reset the old
+// timer forever and let players play on above the line.
+const DANGER_GRACE_MS = 1000
+const DANGER_LIMIT_MS = 2000
 
 function fieldView(width: number, height: number) {
   const scale = Math.min(width / W, height / H)
@@ -52,11 +63,15 @@ type Entry = { name: string; score: number; biggest: number; created_at: string;
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
+// Only the four smallest planets drop, and Venus is rare: with the old
+// 38/30/20/12 mix every eighth drop was a Venus (worth 8 Moons), which
+// made the Sun far too easy. 46/32/17/5 keeps drops small, so the Sun
+// has to be built up merge by merge.
 function randomTier() {
   const roll = Math.random()
-  if (roll < 0.38) return 0
-  if (roll < 0.68) return 1
-  if (roll < 0.88) return 2
+  if (roll < 0.46) return 0
+  if (roll < 0.78) return 1
+  if (roll < 0.95) return 2
   return 3
 }
 
@@ -92,6 +107,8 @@ export default function PlanetGame() {
   const [games, setGames] = useState(0)
   const [warning, setWarning] = useState(false)
   const warningRef = useRef(false)
+  const [danger, setDanger] = useState(false)
+  const dangerRef = useRef(false)
 
   useEffect(() => { stateRef.current.paused = paused }, [paused])
   useEffect(() => { stateRef.current.over = over }, [over])
@@ -213,7 +230,16 @@ export default function PlanetGame() {
   }, [bell])
 
   const finishGame = useCallback(() => {
+    if (stateRef.current.over) return
+    // Stop synchronously, not only via the effect that mirrors `over`:
+    // drops and physics must halt in the same frame the line is crossed
+    // for good, and the final score must not change afterwards.
+    stateRef.current.over = true
     setOver(true)
+    setWarning(false)
+    warningRef.current = false
+    setDanger(false)
+    dangerRef.current = false
     playGameOver()
     const s = stateRef.current.score
     try {
@@ -251,9 +277,16 @@ export default function PlanetGame() {
 
   const restart = useCallback(() => {
     bodiesRef.current = []
+    stateRef.current.over = false
+    stateRef.current.score = 0
+    stateRef.current.biggest = -1
     setScore(0)
     setBiggest(-1)
     setOver(false)
+    setWarning(false)
+    warningRef.current = false
+    setDanger(false)
+    dangerRef.current = false
     setPaused(false)
     setRank(null)
     setBanner("")
@@ -343,7 +376,8 @@ export default function PlanetGame() {
                 chainRef.current.until = nowMs + 900
                 const chain = chainRef.current.count
                 if (tier >= 9) {
-                  setScore((s) => s + 5000 * chain)
+                  stateRef.current.score += 5000 * chain
+                  setScore(stateRef.current.score)
                   setBanner("Supernova! +5,000")
                   window.setTimeout(() => setBanner(""), 2600)
                 } else {
@@ -353,8 +387,10 @@ export default function PlanetGame() {
                     vx: (a.vx + b.vx) / 2, vy: Math.min(a.vy, b.vy) * 0.4,
                     pop: 1, born: nowMs, overSince: null,
                   })
-                  setScore((s) => s + (nt + 1) * 10 * chain)
+                  stateRef.current.score += (nt + 1) * 10 * chain
+                  setScore(stateRef.current.score)
                   if (nt > stateRef.current.biggest) {
+                    stateRef.current.biggest = nt
                     setBiggest(nt)
                     setBanner(`${PLANETS[nt].name}! ⌀ ${fmt(PLANETS[nt].diameterKm)} km`)
                     window.setTimeout(() => setBanner(""), 2600)
@@ -371,18 +407,28 @@ export default function PlanetGame() {
             }
           }
         }
-        // game over: settled above the line for a while
+        // Game over: any planet that stays with its top above the red
+        // line past the grace period starts the warning timer; if it is
+        // still above the line when the timer runs out, the game stops
+        // and shows the final score. Dipping back below the line (for
+        // example after a merge frees space) resets the timer.
+        let dangerNow = false
         for (const b of bodies) {
           const r = PLANETS[b.tier].r
-          const settled = Math.abs(b.vy) < 60 && now - b.born > 900
-          if (b.y - r < DANGER_Y && settled) {
+          if (b.y - r >= DANGER_Y) {
+            b.overSince = null
+          } else if (now - b.born >= DANGER_GRACE_MS) {
+            dangerNow = true
             if (b.overSince === null) b.overSince = now
-            else if (now - b.overSince > 2500) { finishGame(); break }
-          } else b.overSince = null
+            else if (now - b.overSince >= DANGER_LIMIT_MS) { finishGame(); break }
+          }
+          // Within the grace period a fresh planet neither starts nor
+          // resets the timer: it starts above the line by design.
         }
+        if (!stateRef.current.over && dangerNow !== dangerRef.current) { dangerRef.current = dangerNow; setDanger(dangerNow) }
       }
 
-      const warn = bodies.some((b) => now - b.born > 900 && b.y - PLANETS[b.tier].r < DANGER_Y + 24)
+      const warn = !stateRef.current.over && (dangerRef.current || bodies.some((b) => now - b.born > DANGER_GRACE_MS && b.y - PLANETS[b.tier].r < DANGER_Y + 24))
       if (warn !== warningRef.current) { warningRef.current = warn; setWarning(warn) }
 
       // ---- draw ----
@@ -612,7 +658,9 @@ export default function PlanetGame() {
 
       {/* Slim hint/banner/warning line: fixed 20px */}
       <div className="flex h-5 shrink-0 items-center justify-center overflow-hidden px-3 text-center">
-        {banner || notice ? (
+        {danger && !over && !paused ? (
+          <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Over the red line – merge now or the game ends!</span>
+        ) : banner || notice ? (
           <span className="truncate text-sm font-bold text-[#ffd34d]">{banner || notice}</span>
         ) : warning ? (
           <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Careful – the container is almost full!</span>
@@ -647,6 +695,7 @@ export default function PlanetGame() {
             <div className="text-3xl font-bold text-white">Game over</div>
             <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[Math.max(0, biggest)].name}</strong></div>
             <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
+            <div className="text-base text-indigo-200">Best: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong></div>
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
               <input
@@ -673,7 +722,7 @@ export default function PlanetGame() {
             </div>
             {panel === "info" ? (
               <div className="mt-2 text-[15px] leading-relaxed text-indigo-100">
-                <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but do not cross the red line for too long!</p>
+                <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but if a planet stays over the red line, the game ends after a short warning.</p>
                 <p className="mt-3 font-bold text-white">Planet order (real diameters)</p>
                 <ul className="mt-1 space-y-1">
                   {PLANETS.map((p, i) => (
