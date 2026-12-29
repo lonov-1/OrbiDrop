@@ -819,25 +819,30 @@ export default function PlanetGame() {
             if (contactY > DROP_Y) landingY = Math.min(landingY, contactY)
           }
         }
-        ctx.strokeStyle = now >= cooldownRef.current ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.12)"
+        const coolProgress = Math.min(1, Math.max(0, (now - cooldownStartRef.current) / DROP_COOLDOWN_MS))
+        const readyNow = now >= cooldownRef.current
+        ctx.strokeStyle = readyNow ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.12)"
         ctx.setLineDash([3, 9])
         ctx.lineWidth = 2
         ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, landingY); ctx.stroke()
         ctx.setLineDash([])
-        // Ghost is only a translucent outline, no face, so it can
-        // never be mistaken for a real planet or hide popups.
-        ctx.globalAlpha = 0.14 + 0.04 * Math.sin(now * 0.005)
-        ctx.fillStyle = PLANETS[tier].base
-        ctx.beginPath(); ctx.arc(x, landingY, r, 0, Math.PI * 2); ctx.fill()
-        ctx.globalAlpha = 1
-        ctx.strokeStyle = "rgba(62,230,216,0.85)"
-        ctx.lineWidth = 2
-        ctx.setLineDash([5, 6])
-        ctx.beginPath(); ctx.arc(x, landingY, r + 2, 0, Math.PI * 2); ctx.stroke()
-        ctx.setLineDash([])
+        // Ghost ring only once the next planet has finished loading
+        // (cooldown + fade-in done); showing it right after the
+        // previous drop made it look ready before it was. Ghost is
+        // only a translucent outline, no face, so it can never be
+        // mistaken for a real planet or hide popups.
+        if (readyNow) {
+          ctx.globalAlpha = 0.14 + 0.04 * Math.sin(now * 0.005)
+          ctx.fillStyle = PLANETS[tier].base
+          ctx.beginPath(); ctx.arc(x, landingY, r, 0, Math.PI * 2); ctx.fill()
+          ctx.globalAlpha = 1
+          ctx.strokeStyle = "rgba(62,230,216,0.85)"
+          ctx.lineWidth = 2
+          ctx.setLineDash([5, 6])
+          ctx.beginPath(); ctx.arc(x, landingY, r + 2, 0, Math.PI * 2); ctx.stroke()
+          ctx.setLineDash([])
+        }
         const bobY = DROP_Y + Math.sin(now * 0.003) * 2.5
-        const coolProgress = Math.min(1, Math.max(0, (now - cooldownStartRef.current) / DROP_COOLDOWN_MS))
-        const readyNow = now >= cooldownRef.current
         drawPlanet(ctx, tier, x, bobY, readyNow ? 1 : 0.7 + 0.3 * coolProgress, readyNow ? 1 : 0.35 + 0.65 * coolProgress)
       }
       // score popups at the merge spot, exactly as in the demo:
