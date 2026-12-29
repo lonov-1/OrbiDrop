@@ -53,8 +53,9 @@ export default function Home() {
         </footer>
       </section>
 
-      <section className="mx-auto w-full max-w-[700px] px-5 pb-16 pt-10 leading-relaxed text-indigo-100">
-        <h2 className="text-2xl font-bold text-white">How to play Orbidrop, the planet merge game</h2>
+      <details className="mx-auto w-full max-w-[700px] px-5 pb-16 pt-6 leading-relaxed text-indigo-100">
+        <summary className="cursor-pointer text-center text-sm font-semibold text-indigo-300">About Orbidrop &amp; how to play</summary>
+        <h2 className="mt-8 text-2xl font-bold text-white">How to play Orbidrop, the planet merge game</h2>
         <p className="mt-3">
           Orbidrop is a free planet merge game you play right in your browser. Drag to aim and
           release to drop a planet into the container. When two planets of the same kind touch,
@@ -90,7 +91,7 @@ export default function Home() {
           leaderboard. It works on phone and desktop – just open orbidrop.com and drop your first
           planet.
         </p>
-      </section>
+      </details>
     </main>
   )
 }
