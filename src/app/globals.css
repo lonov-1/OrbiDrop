@@ -549,3 +549,17 @@ html[data-christmas="true"][data-theme="dark"] .orbifall-legal-main {
 /* Focus ring only for keyboard navigation, never stuck after a tap. */
 :focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid #3ee6d8; outline-offset: 2px; }
+
+
+/* Orbidrop drop cooldown: the Drop button fills while the next
+   planet fades in, so the short wait is visible. */
+@keyframes orbidrop-cooldown {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.orbidrop-cooldown-fill {
+  animation: orbidrop-cooldown 700ms linear forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .orbidrop-cooldown-fill { animation-duration: 1ms; }
+}

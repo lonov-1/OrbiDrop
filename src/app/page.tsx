@@ -60,7 +60,7 @@ export default function Home() {
           Orbidrop is a free planet merge game you play right in your browser. Drag to aim and
           release to drop a planet into the container. When two planets of the same kind touch,
           they merge into the next bigger planet. Keep merging, plan your drops and try to create
-          the Sun – but if your planets pile up above the red line for too long, the game is over.
+          the Sun – but if your planets pile up above the danger line for too long, the game is over.
         </p>
         <h3 className="mt-8 text-xl font-bold text-white">Planet order – from the Moon to the Sun</h3>
         <p className="mt-2">
@@ -79,8 +79,8 @@ export default function Home() {
         </ul>
         <h3 className="mt-8 text-xl font-bold text-white">Tips to make the Sun</h3>
         <ul className="mt-3 list-disc space-y-2 pl-5">
-          <li>Keep your biggest planets at the bottom and build in one corner.</li>
-          <li>Drop small planets next to matching ones so merges chain together – chains multiply your points up to ×5.</li>
+          <li>Keep your biggest planets low and leave room – planets roll and slide, so a straight tower will not stand.</li>
+          <li>Drop small planets next to matching ones so merges chain together – chains multiply your points up to ×3.</li>
           <li>Watch the “Next” planet and leave a gap for it instead of filling every space.</li>
           <li>Two Suns merge into a supernova worth 5,000 points.</li>
         </ul>

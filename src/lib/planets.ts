@@ -1,8 +1,9 @@
 // Planet order is always the same: smallest first, Moon to Sun,
 // with real diameters for the learning effect. Colors match the demo.
 // Radii are the demo radii scaled by 1.10 for challenge balancing
-// (17/21/27/35/44/55/66/77/92/108), so the Sun (216) fills 58% of the
-// 372-wide container. Physics constants stay exactly as in the demo.
+// (17/21/27/35/44/55/66/77/92/108), so the Sun (216) fills 62% of the
+// 348-wide container (walls 26/374, narrowed 2026-12-29 so blind
+// same-column stacking runs out of room; see PlanetGame physics).
 export const PLANETS = [
   { name: "Moon", diameterKm: 3475, r: 17, c1: "#ffffff", base: "#dde4f2", c2: "#9aa7c2", accent: "#5b6b8c" },
   { name: "Mercury", diameterKm: 4879, r: 21, c1: "#c9a37e", base: "#8a6a4f", c2: "#5d4630", accent: "#3f2d1e" },
