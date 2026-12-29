@@ -11,6 +11,9 @@ import PlanetIcon from "./PlanetIcon"
  */
 
 
+// Demo field geometry, exactly: 400x580 logical units (20:29). The field is
+// scaled uniformly into its wrapper and centred with letterbox space; it is
+// never stretched to the wrapper's width or height independently.
 const W = 400
 const H = 580
 const WALL_L = 14
@@ -18,6 +21,15 @@ const WALL_R = 386
 const FLOOR_Y = 566
 const DANGER_Y = 122
 const DROP_Y = 62
+
+function fieldView(width: number, height: number) {
+  const scale = Math.min(width / W, height / H)
+  return {
+    scale,
+    offsetX: (width - W * scale) / 2,
+    offsetY: (height - H * scale) / 2,
+  }
+}
 const STARS = Array.from({ length: 110 }, (_, i) => {
   const seed = Math.sin(i * 127.1 + 311.7) * 43758.5453
   const seed2 = Math.sin(i * 269.5 + 183.3) * 28001.8384
@@ -374,41 +386,47 @@ export default function PlanetGame() {
       if (warn !== warningRef.current) { warningRef.current = warn; setWarning(warn) }
 
       // ---- draw ----
-      // Render at device resolution so planets stay sharp on retina phones:
-      // the canvas backing store matches its displayed size x devicePixelRatio
-      // instead of stretching a fixed 400x580 bitmap via CSS.
-      const dpr = Math.min(window.devicePixelRatio || 1, 3)
+      // Demo rendering: the canvas fills the wrapper, its backing store is
+      // wrapper size x min(devicePixelRatio, 2.5), and the 400x580 field is
+      // scaled uniformly (scale = min(width/400, height/580)) and centred.
+      // Letterbox space stays background, so planets are never distorted and
+      // the container keeps the demo's narrower, taller proportions.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5)
       const cw = canvas.clientWidth
       const ch = canvas.clientHeight
-      if (cw > 0 && ch > 0) {
-        const bw = Math.round(cw * dpr)
-        const bh = Math.round(ch * dpr)
-        if (canvas.width !== bw || canvas.height !== bh) {
-          canvas.width = bw
-          canvas.height = bh
-        }
+      if (cw <= 0 || ch <= 0) return
+      const bw = Math.round(cw * dpr)
+      const bh = Math.round(ch * dpr)
+      if (canvas.width !== bw || canvas.height !== bh) {
+        canvas.width = bw
+        canvas.height = bh
       }
-      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
-      ctx.clearRect(0, 0, W, H)
-      const bg = ctx.createLinearGradient(0, 0, 0, H)
+      const view = fieldView(cw, ch)
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.clearRect(0, 0, cw, ch)
+      const bg = ctx.createLinearGradient(0, 0, 0, ch)
       bg.addColorStop(0, "#0a1030")
       bg.addColorStop(0.55, "#070b1e")
       bg.addColorStop(1, "#0d0a2e")
       ctx.fillStyle = bg
-      ctx.fillRect(0, 0, W, H)
+      ctx.fillRect(0, 0, cw, ch)
       for (const [nx, ny, nr, color] of [[70, 130, 170, "rgba(90,70,200,0.16)"], [340, 420, 190, "rgba(30,140,180,0.13)"], [330, 90, 130, "rgba(200,80,160,0.10)"]] as const) {
-        const nebula = ctx.createRadialGradient(nx, ny, 0, nx, ny, nr)
+        const x = (nx / W) * cw
+        const y = (ny / H) * ch
+        const radius = nr * Math.max(cw / W, ch / H)
+        const nebula = ctx.createRadialGradient(x, y, 0, x, y, radius)
         nebula.addColorStop(0, color)
         nebula.addColorStop(1, "rgba(0,0,0,0)")
         ctx.fillStyle = nebula
-        ctx.fillRect(nx - nr, ny - nr, nr * 2, nr * 2)
+        ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2)
       }
       for (const star of STARS) {
         ctx.globalAlpha = star.a
         ctx.fillStyle = "rgba(230,238,255,1)"
-        ctx.beginPath(); ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); ctx.fill()
+        ctx.beginPath(); ctx.arc((star.x / W) * cw, (star.y / H) * ch, star.r, 0, Math.PI * 2); ctx.fill()
       }
       ctx.globalAlpha = 1
+      ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY)
       // glass container, exactly as in the demo
       ctx.beginPath()
       ctx.roundRect(9, 34, 382, 539, 18)
@@ -554,7 +572,8 @@ export default function PlanetGame() {
 
   const pointerX = (e: { clientX: number; currentTarget: HTMLElement }) => {
     const rect = e.currentTarget.getBoundingClientRect()
-    aimXRef.current = ((e.clientX - rect.left) / rect.width) * W
+    const view = fieldView(rect.width, rect.height)
+    aimXRef.current = (e.clientX - rect.left - view.offsetX) / view.scale
   }
 
   const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base leading-none text-[#f2f4ff]"
@@ -598,7 +617,9 @@ export default function PlanetGame() {
         )}
       </div>
 
-      {/* Demo play field: fills remaining height; fixed header/hint/footer keep it stable */}
+      {/* Demo play field: wrapper fills remaining height; the 400x580 field is
+          uniformly scaled and centred inside it, so fixed header/hint/footer
+          keep it stable and text changes never resize it. */}
       <div className="relative mx-1 min-h-0 flex-1 overflow-hidden rounded-3xl">
         <canvas
           ref={canvasRef}
