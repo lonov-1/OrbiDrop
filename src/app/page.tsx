@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import Link from "next/link"
 import PlanetGame from "./components/PlanetGame"
 import { PLANETS } from "@/lib/planets"
+import PlanetIcon from "./components/PlanetIcon"
 
 const title = "Orbidrop – Free Planet Merge Game: Drop Planets, Make the Sun"
 const description =
@@ -65,13 +66,10 @@ export default function Home() {
           The order is always the same, smallest first, so you learn the real sizes along the way:
         </p>
         <ul className="mt-3 space-y-1.5">
-          {PLANETS.map((p) => (
+          {PLANETS.map((p, i) => (
             <li key={p.name} className="flex items-center justify-between gap-3">
               <span className="flex items-center gap-2.5">
-                <span
-                  className="inline-block h-5 w-5 shrink-0 rounded-full"
-                  style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }}
-                />
+                <PlanetIcon tier={i} size={22} />
                 <strong className="text-white">{p.name}</strong>
               </span>
               <span className="text-indigo-300">⌀ {p.diameterKm.toLocaleString("en-US")} km</span>

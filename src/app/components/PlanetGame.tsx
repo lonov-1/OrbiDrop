@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import { PLANETS } from "@/lib/planets"
+import PlanetIcon from "./PlanetIcon"
 
 /**
  * Orbidrop – planet merge game.
@@ -373,6 +374,21 @@ export default function PlanetGame() {
       if (warn !== warningRef.current) { warningRef.current = warn; setWarning(warn) }
 
       // ---- draw ----
+      // Render at device resolution so planets stay sharp on retina phones:
+      // the canvas backing store matches its displayed size x devicePixelRatio
+      // instead of stretching a fixed 400x580 bitmap via CSS.
+      const dpr = Math.min(window.devicePixelRatio || 1, 3)
+      const cw = canvas.clientWidth
+      const ch = canvas.clientHeight
+      if (cw > 0 && ch > 0) {
+        const bw = Math.round(cw * dpr)
+        const bh = Math.round(ch * dpr)
+        if (canvas.width !== bw || canvas.height !== bh) {
+          canvas.width = bw
+          canvas.height = bh
+        }
+      }
+      ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0)
       ctx.clearRect(0, 0, W, H)
       const bg = ctx.createLinearGradient(0, 0, 0, H)
       bg.addColorStop(0, "#0a1030")
@@ -442,7 +458,7 @@ export default function PlanetGame() {
         ctx.beginPath()
         ctx.arc(x + Math.cos(satAngle) * (r + 9), bobY + Math.sin(satAngle) * (r + 9) * 0.36, 3, 0, Math.PI * 2)
         ctx.fill()
-        drawPlanet(ctx, tier, x, bobY, 1, 0.95)
+        drawPlanet(ctx, tier, x, bobY, 1, 1)
       }
     }
     raf = requestAnimationFrame(step)
@@ -542,7 +558,6 @@ export default function PlanetGame() {
   }
 
   const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base leading-none text-[#f2f4ff]"
-  const planetBg = (tier: number) => `radial-gradient(circle at 35% 30%, ${PLANETS[tier].c1}, ${PLANETS[tier].base} 55%, ${PLANETS[tier].c2})`
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[34rem] flex-1 flex-col" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif", color: "#f2f4ff" }}>
@@ -562,7 +577,7 @@ export default function PlanetGame() {
           <div className="flex h-16 w-[54px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[next].name}`}>
             <div className="text-[9px] font-semibold uppercase leading-none tracking-wide text-[#9aa3c7]">Next</div>
             <div className="flex h-[30px] w-[30px] items-center justify-center">
-              <span className="block shrink-0 rounded-full" style={{ width: Math.max(14, Math.min(30, PLANETS[next].r * 0.8)), height: Math.max(14, Math.min(30, PLANETS[next].r * 0.8)), background: planetBg(next) }} />
+              <PlanetIcon tier={next} size={Math.max(18, Math.min(32, PLANETS[next].r * 0.85))} />
             </div>
             <div className="h-[13px] w-full truncate text-center text-[11px] font-semibold leading-[13px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
@@ -636,10 +651,10 @@ export default function PlanetGame() {
                 <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but do not cross the red line for too long!</p>
                 <p className="mt-3 font-bold text-white">Planet order (real diameters)</p>
                 <ul className="mt-1 space-y-1">
-                  {PLANETS.map((p) => (
+                  {PLANETS.map((p, i) => (
                     <li key={p.name} className="flex items-center justify-between gap-2">
                       <span className="flex items-center gap-2">
-                        <span className="inline-block h-4 w-4 shrink-0 rounded-full" style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }} />
+                        <PlanetIcon tier={i} size={22} />
                         {p.name}
                       </span>
                       <span className="text-indigo-300">⌀ {fmt(p.diameterKm)} km</span>
@@ -721,7 +736,9 @@ export default function PlanetGame() {
             const size = 11 + i * 1.7
             return (
               <div key={p.name} title={`${p.name} · ⌀ ${fmt(p.diameterKm)} km`} className="flex min-w-0 flex-1 flex-col items-center justify-end">
-                <span className="block shrink-0 rounded-full" style={{ width: size, height: size, opacity: reached ? 1 : 0.32, background: planetBg(i), boxShadow: i === 9 && reached ? "0 0 14px rgba(255,190,60,0.9)" : undefined }} />
+                <span className="block shrink-0" style={{ opacity: reached ? 1 : 0.32 }}>
+                  <PlanetIcon tier={i} size={size + 5} />
+                </span>
                 <span className={`mt-0.5 w-full truncate text-center text-[8px] leading-none ${reached ? "font-bold text-[#f2f4ff]" : "text-[#9aa3c7]"}`}>{p.name}</span>
               </div>
             )
@@ -732,68 +749,207 @@ export default function PlanetGame() {
   )
 }
 
+function drawFace(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, alpha: number) {
+  // Cute demo face: cheeks, dark eyes with a highlight, small smile.
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.fillStyle = "rgba(255,143,163,0.8)"
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.ellipse(x + side * r * 0.55, y + r * 0.19, r * 0.16, r * 0.1, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = "#2b2118"
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.ellipse(x + side * r * 0.32, y - r * 0.07, Math.max(1.6, r * 0.09), Math.max(2.2, r * 0.13), 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = "#ffffff"
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    ctx.arc(x + side * r * 0.32 - r * 0.03, y - r * 0.12, Math.max(0.8, r * 0.035), 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.strokeStyle = "#2b2118"
+  ctx.lineWidth = Math.max(1.6, r * 0.075)
+  ctx.lineCap = "round"
+  ctx.beginPath()
+  ctx.arc(x, y + r * 0.08, r * 0.17, Math.PI * 0.15, Math.PI * 0.85)
+  ctx.stroke()
+  ctx.restore()
+}
+
 function drawPlanet(ctx: CanvasRenderingContext2D, tier: number, x: number, y: number, scale: number, alpha: number) {
   const p = PLANETS[tier]
   const r = p.r * scale
   ctx.save()
   ctx.globalAlpha = alpha
+  // Sun: crisp short rays instead of a soft glow, so the edge stays sharp.
   if (tier === 9) {
-    const glow = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.45)
-    glow.addColorStop(0, "rgba(249,115,22,0.45)")
-    glow.addColorStop(1, "rgba(249,115,22,0)")
-    ctx.fillStyle = glow
-    ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = "#f59e0b"
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      ctx.beginPath()
+      ctx.moveTo(x + Math.cos(a - 0.11) * r * 1.02, y + Math.sin(a - 0.11) * r * 1.02)
+      ctx.lineTo(x + Math.cos(a) * r * 1.24, y + Math.sin(a) * r * 1.24)
+      ctx.lineTo(x + Math.cos(a + 0.11) * r * 1.02, y + Math.sin(a + 0.11) * r * 1.02)
+      ctx.closePath()
+      ctx.fill()
+    }
   }
+  // Saturn ring behind the planet; the front arc is drawn after the face.
   if (tier === 7) {
-    ctx.strokeStyle = "rgba(253,230,138,0.85)"
+    ctx.strokeStyle = "#e9c46a"
     ctx.lineWidth = Math.max(3, r * 0.16)
     ctx.beginPath()
-    ctx.ellipse(x, y + r * 0.12, r * 1.45, r * 0.42, -0.18, 0, Math.PI * 2)
+    ctx.ellipse(x, y + r * 0.12, r * 1.38, r * 0.38, -0.18, 0, Math.PI * 2)
     ctx.stroke()
   }
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r)
-  g.addColorStop(0, p.c1)
-  g.addColorStop(0.55, p.base)
-  g.addColorStop(1, p.c2)
-  ctx.fillStyle = g
+  // Flat base colour (no matte radial gradient) with a hard-edged shade
+  // crescent and highlight, like the demo planets.
+  ctx.fillStyle = p.base
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill()
-  ctx.clip()
-  ctx.fillStyle = p.accent
-  ctx.globalAlpha = alpha * 0.55
+  ctx.save()
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip()
+  ctx.globalAlpha = alpha * 0.3
+  ctx.fillStyle = p.c2
+  ctx.beginPath(); ctx.arc(x + r * 0.48, y + r * 0.38, r, 0, Math.PI * 2); ctx.fill()
+  ctx.globalAlpha = alpha
   if (tier === 0 || tier === 1) {
-    for (const [cx, cy, cr] of [[-0.35, -0.2, 0.18], [0.3, 0.25, 0.24], [0.05, -0.45, 0.13], [-0.15, 0.45, 0.15]] as const) {
+    for (const [cx, cy, cr] of [[-0.36, -0.21, 0.19], [0.31, 0.26, 0.24], [0.05, -0.48, 0.14], [-0.17, 0.48, 0.17]] as const) {
+      ctx.globalAlpha = alpha * 0.45
+      ctx.fillStyle = p.accent
       ctx.beginPath(); ctx.arc(x + cx * r, y + cy * r, cr * r, 0, Math.PI * 2); ctx.fill()
+      ctx.globalAlpha = alpha * 0.7
+      ctx.strokeStyle = p.c2
+      ctx.lineWidth = Math.max(1.2, r * 0.045)
+      ctx.stroke()
     }
-  } else if (tier === 4) {
-    for (const [cx, cy, cr] of [[-0.4, -0.25, 0.34], [0.35, 0.1, 0.3], [-0.05, 0.5, 0.26]] as const) {
-      ctx.beginPath(); ctx.arc(x + cx * r, y + cy * r, cr * r, 0, Math.PI * 2); ctx.fill()
-    }
-    ctx.fillStyle = "#ffffff"
+    ctx.globalAlpha = alpha
+  } else if (tier === 2) {
+    ctx.globalAlpha = alpha * 0.5
+    ctx.fillStyle = p.accent
+    ctx.beginPath(); ctx.ellipse(x - r * 0.38, y + r * 0.33, r * 0.48, r * 0.24, -0.2, 0, Math.PI * 2); ctx.fill()
+    ctx.globalAlpha = alpha * 0.65
+    ctx.fillStyle = p.c1
+    ctx.beginPath(); ctx.ellipse(x + r * 0.43, y - r * 0.38, r * 0.36, r * 0.19, -0.2, 0, Math.PI * 2); ctx.fill()
+    ctx.globalAlpha = alpha
+    ctx.fillStyle = "#fff7ed"
+    ctx.beginPath(); ctx.ellipse(x, y - r * 0.95, r * 0.4, r * 0.19, 0, 0, Math.PI * 2); ctx.fill()
+  } else if (tier === 3) {
+    ctx.lineCap = "round"
     ctx.globalAlpha = alpha * 0.8
-    ctx.beginPath(); ctx.ellipse(x, y - r * 0.88, r * 0.45, r * 0.2, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.strokeStyle = "#fff0d0"
+    ctx.lineWidth = r * 0.17
+    ctx.beginPath()
+    ctx.moveTo(x - r, y - r * 0.29)
+    ctx.quadraticCurveTo(x - r * 0.24, y - r * 0.62, x + r * 0.48, y - r * 0.33)
+    ctx.quadraticCurveTo(x + r * 0.85, y - r * 0.2, x + r * 1.1, y - r * 0.43)
+    ctx.stroke()
+    ctx.globalAlpha = alpha * 0.55
+    ctx.strokeStyle = p.accent
+    ctx.lineWidth = r * 0.14
+    ctx.beginPath()
+    ctx.moveTo(x - r * 1.05, y + r * 0.38)
+    ctx.quadraticCurveTo(x - r * 0.19, y + r * 0.1, x + r * 0.57, y + r * 0.38)
+    ctx.quadraticCurveTo(x + r * 0.9, y + r * 0.5, x + r * 1.1, y + r * 0.24)
+    ctx.stroke()
+    ctx.globalAlpha = alpha
+  } else if (tier === 4) {
+    ctx.fillStyle = "#22c55e"
+    ctx.strokeStyle = "#15803d"
+    ctx.lineWidth = Math.max(1.4, r * 0.045)
+    const blob = (pts: [number, number][]) => {
+      ctx.beginPath()
+      ctx.moveTo(x + pts[0][0] * r, y + pts[0][1] * r)
+      for (let i = 1; i < pts.length; i++) {
+        const [px, py] = pts[i]
+        const [qx, qy] = pts[(i + 1) % pts.length]
+        ctx.quadraticCurveTo(x + px * r, y + py * r, x + ((px + qx) / 2) * r, y + ((py + qy) / 2) * r)
+      }
+      ctx.closePath(); ctx.fill(); ctx.stroke()
+    }
+    blob([[-0.81, -0.43], [-0.43, -0.81], [-0.05, -0.57], [0.1, -0.24], [-0.29, -0.14], [-0.71, -0.19]])
+    blob([[0.29, 0.05], [0.71, -0.19], [0.86, 0.14], [0.71, 0.52], [0.33, 0.43], [0.1, 0.29]])
+    ctx.fillStyle = "#16a34a"
+    blob([[-0.33, 0.57], [0.05, 0.38], [0.24, 0.67], [0.05, 1], [-0.29, 0.86], [-0.48, 0.71]])
+    ctx.fillStyle = "#ffffff"
+    ctx.beginPath(); ctx.ellipse(x, y - r * 0.95, r * 0.43, r * 0.19, 0, 0, Math.PI * 2); ctx.fill()
+  } else if (tier === 5) {
+    ctx.lineCap = "round"
+    ctx.globalAlpha = alpha * 0.85
+    ctx.strokeStyle = "#dbeafe"
+    ctx.lineWidth = r * 0.14
+    ctx.beginPath(); ctx.moveTo(x - r, y - r * 0.38); ctx.quadraticCurveTo(x, y - r * 0.62, x + r, y - r * 0.38); ctx.stroke()
+    ctx.globalAlpha = alpha * 0.8
+    ctx.fillStyle = p.c2
+    ctx.beginPath(); ctx.ellipse(x + r * 0.33, y + r * 0.33, r * 0.33, r * 0.19, 0, 0, Math.PI * 2); ctx.fill()
+    ctx.globalAlpha = alpha * 0.7
+    ctx.strokeStyle = "#93c5fd"
+    ctx.lineWidth = r * 0.12
+    ctx.beginPath(); ctx.moveTo(x - r, y + r * 0.62); ctx.quadraticCurveTo(x, y + r * 0.38, x + r, y + r * 0.62); ctx.stroke()
+    ctx.globalAlpha = alpha
+  } else if (tier === 6) {
+    ctx.lineCap = "round"
+    ctx.globalAlpha = alpha * 0.75
+    ctx.strokeStyle = "#ecfeff"
+    ctx.lineWidth = r * 0.21
+    ctx.beginPath(); ctx.moveTo(x - r * 1.05, y + r * 0.24); ctx.quadraticCurveTo(x, y - r * 0.19, x + r * 1.05, y - r * 0.52); ctx.stroke()
+    ctx.globalAlpha = alpha * 0.55
+    ctx.strokeStyle = p.c2
+    ctx.lineWidth = r * 0.14
+    ctx.beginPath(); ctx.moveTo(x - r * 1.05, y + r * 0.67); ctx.quadraticCurveTo(x, y + r * 0.29, x + r * 1.05, y - r * 0.05); ctx.stroke()
+    ctx.globalAlpha = alpha
+  } else if (tier === 7) {
+    ctx.globalAlpha = alpha * 0.8
+    ctx.fillStyle = p.c1
+    ctx.fillRect(x - r, y - r * 0.57, r * 2, r * 0.26)
+    ctx.globalAlpha = alpha * 0.55
+    ctx.fillStyle = p.c2
+    ctx.fillRect(x - r, y + r * 0.29, r * 2, r * 0.24)
+    ctx.globalAlpha = alpha
   } else if (tier === 8) {
-    for (let i = -2; i <= 2; i++) {
-      ctx.fillRect(x - r, y + i * r * 0.36 - r * 0.09, r * 2, r * 0.18)
+    const bands: [number, number, string][] = [[-0.81, 0.31, "#c98a4b"], [-0.29, 0.29, "#f3d7ae"], [0.19, 0.29, "#b9783f"], [0.67, 0.29, "#e8c39a"]]
+    for (const [by, bh, color] of bands) {
+      ctx.fillStyle = color
+      ctx.fillRect(x - r, y + by * r, r * 2, bh * r)
     }
     ctx.fillStyle = "#dc2626"
+    ctx.strokeStyle = "#991b1b"
+    ctx.lineWidth = Math.max(1.4, r * 0.04)
+    ctx.beginPath(); ctx.ellipse(x + r * 0.38, y + r * 0.38, r * 0.31, r * 0.19, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+  } else if (tier === 9) {
+    ctx.globalAlpha = alpha * 0.65
+    ctx.fillStyle = "#f07d16"
+    ctx.beginPath(); ctx.arc(x - r * 0.48, y - r * 0.43, r * 0.19, 0, Math.PI * 2); ctx.fill()
+    ctx.globalAlpha = alpha * 0.55
+    ctx.beginPath(); ctx.arc(x + r * 0.57, y + r * 0.48, r * 0.24, 0, Math.PI * 2); ctx.fill()
     ctx.globalAlpha = alpha * 0.9
-    ctx.beginPath(); ctx.ellipse(x + r * 0.35, y + r * 0.3, r * 0.28, r * 0.17, 0, 0, Math.PI * 2); ctx.fill()
-  } else {
-    ctx.beginPath(); ctx.ellipse(x - r * 0.2, y + r * 0.35, r * 0.75, r * 0.22, -0.25, 0, Math.PI * 2); ctx.fill()
-    ctx.beginPath(); ctx.ellipse(x + r * 0.25, y - r * 0.4, r * 0.6, r * 0.18, -0.2, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = "#fff3a6"
+    ctx.beginPath(); ctx.arc(x + r * 0.62, y - r * 0.57, r * 0.14, 0, Math.PI * 2); ctx.fill()
+    ctx.globalAlpha = alpha
   }
+  // crisp highlight, hard edge instead of a soft gradient
+  ctx.globalAlpha = alpha * 0.38
+  ctx.fillStyle = "#ffffff"
+  ctx.beginPath()
+  ctx.ellipse(x - r * 0.38, y - r * 0.48, r * 0.33, r * 0.19, -0.52, 0, Math.PI * 2)
+  ctx.fill()
   ctx.restore()
-  ctx.save()
+  // sharp outline
   ctx.globalAlpha = alpha
-  ctx.strokeStyle = "rgba(255,255,255,0.25)"
-  ctx.lineWidth = 1.5
-  ctx.beginPath(); ctx.arc(x, y, r - 0.75, 0, Math.PI * 2); ctx.stroke()
-  if (r >= 34) {
-    ctx.fillStyle = "rgba(255,255,255,0.92)"
-    ctx.font = `600 ${Math.max(11, r * 0.3)}px Fredoka, sans-serif`
-    ctx.textAlign = "center"
-    ctx.textBaseline = "middle"
-    ctx.fillText(p.name, x, y)
+  ctx.strokeStyle = "rgba(20,16,40,0.35)"
+  ctx.lineWidth = Math.max(1.6, r * 0.05)
+  ctx.beginPath(); ctx.arc(x, y, r - ctx.lineWidth / 2, 0, Math.PI * 2); ctx.stroke()
+  drawFace(ctx, x, y, r, alpha)
+  if (tier === 7) {
+    ctx.strokeStyle = "#f3d492"
+    ctx.lineWidth = Math.max(3, r * 0.16)
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.ellipse(x, y + r * 0.12, r * 1.38, r * 0.38, -0.18, Math.PI * 0.08, Math.PI * 0.92)
+    ctx.stroke()
   }
   ctx.restore()
 }

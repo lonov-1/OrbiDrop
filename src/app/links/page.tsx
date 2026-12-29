@@ -3,6 +3,7 @@ import Link from "next/link"
 import { LegalBackLink } from "@/app/components/LegalBackLink"
 import { ScrollToHash } from "@/app/components/ScrollToHash"
 import { PLANETS } from "@/lib/planets"
+import PlanetIcon from "@/app/components/PlanetIcon"
 
 const guideTitle = "How to Play Orbidrop – Planet Merge Game Rules & Tips"
 const guideDescription =
@@ -106,13 +107,10 @@ export default function LinksPage() {
       <section id="planets" className="mt-10 scroll-mt-8">
         <h2 className="text-xl font-semibold">Planet order and real diameters</h2>
         <ul className="mt-3 space-y-1.5">
-          {PLANETS.map((p) => (
+          {PLANETS.map((p, i) => (
             <li key={p.name} className="flex items-center justify-between gap-3">
               <span className="flex items-center gap-2.5">
-                <span
-                  className="inline-block h-5 w-5 shrink-0 rounded-full"
-                  style={{ background: `radial-gradient(circle at 35% 30%, ${p.c1}, ${p.base} 55%, ${p.c2})` }}
-                />
+                <PlanetIcon tier={i} size={22} />
                 <strong>{p.name}</strong>
               </span>
               <span>⌀ {p.diameterKm.toLocaleString("en-US")} km</span>
