@@ -576,29 +576,33 @@ export default function PlanetGame() {
     aimXRef.current = (e.clientX - rect.left - view.offsetX) / view.scale
   }
 
-  const btn = "flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-base leading-none text-[#f2f4ff]"
+  const btn = "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-sm leading-none text-[#f2f4ff]"
+
+  const nudge = (dir: number) => {
+    aimXRef.current = Math.max(WALL_L, Math.min(WALL_R, aimXRef.current + dir * 18))
+  }
 
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-[34rem] flex-1 flex-col" style={{ fontFamily: "var(--font-fredoka), Fredoka, sans-serif", color: "#f2f4ff" }}>
-      {/* Demo header: fixed 76px, no visible title, text never resizes the field */}
-      <header className="flex h-[76px] shrink-0 items-center justify-between gap-2 px-3 py-1">
+      {/* Slim header: fixed 56px, no visible title, text never resizes the field */}
+      <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 px-3 py-0.5">
         <div className="min-w-0 flex-1">
-          <div className="flex h-7 items-baseline gap-2 overflow-hidden whitespace-nowrap">
+          <div className="flex h-6 items-baseline gap-2 overflow-hidden whitespace-nowrap">
             <span className="text-[10px] font-semibold uppercase tracking-wide text-[#9aa3c7]">Score</span>
-            <span className="text-[26px] font-extrabold leading-none tabular-nums text-[#f2f4ff]">{fmt(score)}</span>
+            <span className="text-[22px] font-extrabold leading-none tabular-nums text-[#f2f4ff]">{fmt(score)}</span>
           </div>
-          <div className="h-[15px] truncate text-[11px] leading-[15px] text-[#9aa3c7]">
+          <div className="h-[13px] truncate text-[10px] leading-[13px] text-[#9aa3c7]">
             Best: <span className="font-semibold text-[#ffd34d]">{fmt(Math.max(best, score))}</span>
             {biggest >= 0 ? <span> · Biggest: {PLANETS[biggest].name}</span> : null}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex h-16 w-[54px] shrink-0 flex-col items-center justify-center rounded-2xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[next].name}`}>
+          <div className="flex h-[50px] w-[50px] shrink-0 flex-col items-center justify-center rounded-xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[next].name}`}>
             <div className="text-[9px] font-semibold uppercase leading-none tracking-wide text-[#9aa3c7]">Next</div>
-            <div className="flex h-[30px] w-[30px] items-center justify-center">
-              <PlanetIcon tier={next} size={Math.max(18, Math.min(32, PLANETS[next].r * 0.85))} />
+            <div className="flex h-[23px] w-[23px] items-center justify-center">
+              <PlanetIcon tier={next} size={Math.max(15, Math.min(24, PLANETS[next].r * 0.7))} />
             </div>
-            <div className="h-[13px] w-full truncate text-center text-[11px] font-semibold leading-[13px] text-[#f2f4ff]">{PLANETS[next].name}</div>
+            <div className="h-[12px] w-full truncate text-center text-[10px] font-semibold leading-[12px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
           <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
           <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
@@ -606,10 +610,10 @@ export default function PlanetGame() {
         </div>
       </header>
 
-      {/* Demo hint/banner/warning line: fixed 24px */}
-      <div className="flex h-6 shrink-0 items-center justify-center overflow-hidden px-3 text-center">
+      {/* Slim hint/banner/warning line: fixed 20px */}
+      <div className="flex h-5 shrink-0 items-center justify-center overflow-hidden px-3 text-center">
         {banner || notice ? (
-          <span className="truncate text-[15px] font-bold text-[#ffd34d]">{banner || notice}</span>
+          <span className="truncate text-sm font-bold text-[#ffd34d]">{banner || notice}</span>
         ) : warning ? (
           <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Careful – the container is almost full!</span>
         ) : (
@@ -742,14 +746,16 @@ export default function PlanetGame() {
 
       {/* Demo footer: fixed 104px total */}
       <footer className="shrink-0 px-3 pb-2.5 pt-1.5">
-        {/* Share left, Drop exactly centred, leaderboard right: equal side
-            columns keep the Drop button in the middle regardless of the
-            side buttons. */}
-        <div className="grid h-11 grid-cols-[2.5rem_1fr_2.5rem] items-center gap-2">
+        {/* Share left, subtle aim arrows flanking the Drop button, Drop
+            exactly centred, leaderboard right: symmetric columns keep the
+            Drop button in the middle regardless of the side buttons. */}
+        <div className="grid h-11 grid-cols-[2.5rem_1.25rem_minmax(0,1fr)_1.25rem_2.5rem] items-center gap-1.5">
           <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-start rounded-full bg-[#121836] text-base leading-none" aria-label="Share" onClick={() => void share()}>📸</button>
-          <button type="button" className="h-10 w-full min-w-0 max-w-[240px] justify-self-center truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
+          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move left" onClick={() => nudge(-1)}>‹</button>
+          <button type="button" className="h-10 w-full min-w-0 max-w-[220px] justify-self-center truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
             Drop planet
           </button>
+          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move right" onClick={() => nudge(1)}>›</button>
           <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
         </div>
         <div className="mt-1 flex h-10 items-end overflow-hidden" aria-label="Planet order from Moon to Sun">
