@@ -16,13 +16,15 @@ import PlanetIcon from "./PlanetIcon"
 // never stretched to the wrapper's width or height independently.
 const W = 400
 const H = 580
-const WALL_L = 14
-const WALL_R = 386
+// Container narrowed one tick (372 -> 360 wide) so the pile gets
+// dangerous earlier and two Jupiters no longer lie flat side by side.
+const WALL_L = 20
+const WALL_R = 380
 const FLOOR_Y = 566
-// Red line a little lower than the first demo (122 -> 132): the usable
-// container height shrinks from 444 to 434, so a full container ends the
-// game sooner and the Sun stays a real goal.
-const DANGER_Y = 132
+// Red line lower again (132 -> 140): the usable container height is
+// 426, so a full container ends the game sooner and the Sun stays a
+// rare, real goal instead of a near-certainty.
+const DANGER_Y = 140
 const DROP_Y = 62
 // Game over: a planet whose top stays above the red line ends the game.
 // Freshly dropped or merged planets get a short grace period first (they
@@ -63,14 +65,15 @@ type Entry = { name: string; score: number; biggest: number; created_at: string;
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Only the four smallest planets drop, and Venus is rare: with the old
-// 38/30/20/12 mix every eighth drop was a Venus (worth 8 Moons), which
-// made the Sun far too easy. 46/32/17/5 keeps drops small, so the Sun
-// has to be built up merge by merge.
+// Only the four smallest planets drop, never Earth or bigger, and Venus
+// stays rare but real (5%, about one drop in twenty). 52/29/14/5 is
+// worth 2.06 Moon-values per drop on average, so even in theory the Sun
+// needs about 249 drops of material; in play it has to be built up
+// merge by merge while the narrower container fills up.
 function randomTier() {
   const roll = Math.random()
-  if (roll < 0.46) return 0
-  if (roll < 0.78) return 1
+  if (roll < 0.52) return 0
+  if (roll < 0.81) return 1
   if (roll < 0.95) return 2
   return 3
 }
@@ -475,7 +478,7 @@ export default function PlanetGame() {
       ctx.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, dpr * view.offsetX, dpr * view.offsetY)
       // glass container, exactly as in the demo
       ctx.beginPath()
-      ctx.roundRect(9, 34, 382, 539, 18)
+      ctx.roundRect(15, 34, 370, 539, 18)
       ctx.fillStyle = "rgba(140,170,255,0.055)"
       ctx.fill()
       ctx.strokeStyle = warningRef.current ? `rgba(255,90,90,${0.65 + Math.sin(now / 180) * 0.35})` : "rgba(110,220,235,0.55)"
