@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { PLANETS } from "@/lib/planets"
 import PlanetIcon from "./PlanetIcon"
 
@@ -35,7 +35,7 @@ const FLOOR_Y = H - 14
 const DANGER_Y = 148
 const DROP_Y = 62
 const GRAVITY = 1900
-const DROP_COOLDOWN_MS = 560
+const DROP_COOLDOWN_MS = 700
 
 function fieldView(width: number, height: number) {
   const scale = Math.min(width / W, height / H)
@@ -87,6 +87,23 @@ function randomTier() {
   return 3
 }
 
+// Optional daily mission: a fresh goal each day, never a lock. The
+// endless game stays fully playable whether the mission is done or not.
+const MISSIONS = [
+  { label: "Make Neptune", tier: 5 },
+  { label: "Reach a ×3 chain", chain: 3 },
+  { label: "Make Uranus", tier: 6 },
+  { label: "Score 15,000 points", score: 15000 },
+  { label: "Make Saturn", tier: 7 },
+  { label: "Reach a ×4 chain", chain: 4 },
+  { label: "Make Jupiter", tier: 8 },
+] as const
+function todaysMission() {
+  const now = new Date()
+  const day = Math.floor((now.getTime() - new Date(now.getFullYear(), 0, 0).getTime()) / 86400000)
+  return MISSIONS[day % MISSIONS.length]
+}
+
 export default function PlanetGame() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const bodiesRef = useRef<Body[]>([])
@@ -97,7 +114,8 @@ export default function PlanetGame() {
   const cooldownRef = useRef(0)
   const chainRef = useRef({ count: 0, until: 0 })
   const audioRef = useRef<AudioContext | null>(null)
-  const stateRef = useRef({ paused: false, over: false, sound: true, score: 0, biggest: -1 })
+  const stateRef = useRef({ paused: false, over: false, sound: true, score: 0, biggest: -1, modal: false })
+  const statsRef = useRef({ drops: 0, longestChain: 0, startedAt: 0 })
 
   const [score, setScore] = useState(0)
   const [best, setBest] = useState(0)
@@ -121,6 +139,13 @@ export default function PlanetGame() {
   const [warning, setWarning] = useState(false)
   const warningRef = useRef(false)
   const [danger, setDanger] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [boardLoading, setBoardLoading] = useState(false)
+  const [confirmRestart, setConfirmRestart] = useState(false)
+  const [toast, setToast] = useState("")
+  const [dangerSecs, setDangerSecs] = useState(0)
+  const dangerSecsRef = useRef(0)
+  const [finalStats, setFinalStats] = useState({ drops: 0, longestChain: 0, seconds: 0 })
   const dangerRef = useRef(false)
 
   useEffect(() => { stateRef.current.paused = paused }, [paused])
@@ -128,6 +153,22 @@ export default function PlanetGame() {
   useEffect(() => { stateRef.current.sound = sound }, [sound])
   useEffect(() => { stateRef.current.score = score }, [score])
   useEffect(() => { stateRef.current.biggest = biggest }, [biggest])
+
+  // Best score is saved the moment it improves, so restart, reload or
+  // closing the tab can never lose a good run.
+  useEffect(() => {
+    if (score <= 0) return
+    try {
+      const prev = Number(localStorage.getItem("orbidrop-planet-best") || 0)
+      if (score > prev) {
+        const today = new Date().toISOString().slice(0, 10)
+        localStorage.setItem("orbidrop-planet-best", String(score))
+        localStorage.setItem("orbidrop-planet-best-date", today)
+        setBest(score)
+        setBestDate(today)
+      }
+    } catch { /* private mode */ }
+  }, [score])
 
   useEffect(() => {
     try {
@@ -142,10 +183,13 @@ export default function PlanetGame() {
         localStorage.setItem("orbidrop-planet-player", crypto.randomUUID())
       }
     } catch { /* private mode */ }
+    aimXRef.current = W / 2
+    statsRef.current = { drops: 0, longestChain: 0, startedAt: performance.now() }
     const first = randomTier()
     setCurrent(first)
     currentRef.current = first
     setNext(randomTier())
+    requestAnimationFrame(() => setReady(true))
   }, [])
 
   const ensureAudio = useCallback(() => {
@@ -263,6 +307,11 @@ export default function PlanetGame() {
     setDanger(false)
     dangerRef.current = false
     playGameOver()
+    setFinalStats({
+      drops: statsRef.current.drops,
+      longestChain: statsRef.current.longestChain,
+      seconds: Math.max(0, Math.round((performance.now() - statsRef.current.startedAt) / 1000)),
+    })
     const s = stateRef.current.score
     try {
       const prev = Number(localStorage.getItem("orbidrop-planet-best") || 0)
@@ -280,7 +329,7 @@ export default function PlanetGame() {
   }, [playGameOver])
 
   const drop = useCallback(() => {
-    if (stateRef.current.paused || stateRef.current.over) return
+    if (stateRef.current.paused || stateRef.current.over || stateRef.current.modal) return
     const now = performance.now()
     if (now < cooldownRef.current) return
     const tier = current
@@ -291,6 +340,7 @@ export default function PlanetGame() {
     bodiesRef.current.push({
       id: idRef.current++, tier, x, y: DROP_Y, vx: 0, vy: 30, pop: 1, angle: 0, born: now, danger: 0,
     })
+    statsRef.current.drops += 1
     playDrop(tier)
     setCurrent(next)
     currentRef.current = next
@@ -298,6 +348,9 @@ export default function PlanetGame() {
   }, [current, next, ensureAudio, playDrop])
 
   const restart = useCallback(() => {
+    setConfirmRestart(false)
+    aimXRef.current = W / 2
+    statsRef.current = { drops: 0, longestChain: 0, startedAt: performance.now() }
     bodiesRef.current = []
     popupsRef.current = []
     stateRef.current.over = false
@@ -321,6 +374,8 @@ export default function PlanetGame() {
     setNext(randomTier())
   }, [])
 
+  useEffect(() => { stateRef.current.modal = panel !== "none" }, [panel])
+
   useEffect(() => {
     const onVis = () => { if (document.hidden && !stateRef.current.over) setPaused(true) }
     document.addEventListener("visibilitychange", onVis)
@@ -340,7 +395,7 @@ export default function PlanetGame() {
       const dt = Math.min(0.033, (now - last) / 1000)
       last = now
       const bodies = bodiesRef.current
-      const active = !stateRef.current.paused && !stateRef.current.over
+      const active = !stateRef.current.paused && !stateRef.current.over && !stateRef.current.modal
 
       if (active) {
         // Demo physics, exactly: 3 substeps, semi-implicit Euler,
@@ -366,7 +421,7 @@ export default function PlanetGame() {
               b.y = FLOOR_Y - r
               b.vy = -Math.abs(b.vy) * 0.18
               if (Math.abs(b.vy) < 42) b.vy = 0
-              b.vx *= 0.92
+              b.vx *= 0.96
             }
           }
           for (let iter = 0; iter < 3; iter++) {
@@ -391,10 +446,10 @@ export default function PlanetGame() {
                 if (vn < 0) {
                   const tx = -ny, ty = nx
                   const vt = rvx * tx + rvy * ty
-                  const impulse = (-(1 + 0.12) * vn) / (1 / ma + 1 / mb)
+                  const impulse = (-(1 + 0.16) * vn) / (1 / ma + 1 / mb)
                   a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
                   b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
-                  const friction = (-vt * 0.12) / (1 / ma + 1 / mb)
+                  const friction = (-vt * 0.07) / (1 / ma + 1 / mb)
                   a.vx -= (friction / ma) * tx; a.vy -= (friction / ma) * ty
                   b.vx += (friction / mb) * tx; b.vy += (friction / mb) * ty
                 }
@@ -442,6 +497,7 @@ export default function PlanetGame() {
             }
             chainRef.current.until = nowMs + 1100
             const chain = chainRef.current.count
+            statsRef.current.longestChain = Math.max(statsRef.current.longestChain, chain)
             if (tier >= 9) {
               const points = 5000 * chain
               stateRef.current.score += points
@@ -494,6 +550,7 @@ export default function PlanetGame() {
         // accumulates danger += dt; otherwise danger decays at dt * 2.
         // Past 1.7 s net, the game stops and shows the final score.
         let dangerNow = false
+        let dangerMax = 0
         for (const b of bodies) {
           const r = PLANETS[b.tier].r
           const age = (now - b.born) / 1000
@@ -503,10 +560,13 @@ export default function PlanetGame() {
           } else {
             b.danger = Math.max(0, b.danger - dt * 2)
           }
+          dangerMax = Math.max(dangerMax, b.danger)
           if (b.danger > 0.15) dangerNow = true
           if (b.danger > 1.7) { finishGame(); break }
         }
         if (!stateRef.current.over && dangerNow !== dangerRef.current) { dangerRef.current = dangerNow; setDanger(dangerNow) }
+        const secsLeft = dangerNow ? Math.max(0, 1.7 - dangerMax) : 0
+        if (Math.abs(secsLeft - dangerSecsRef.current) > 0.1) { dangerSecsRef.current = secsLeft; setDangerSecs(secsLeft) }
       }
 
       const warn = !stateRef.current.over && dangerRef.current
@@ -563,9 +623,9 @@ export default function PlanetGame() {
       ctx.lineWidth = 2.4
       ctx.stroke()
       // danger line
-      ctx.strokeStyle = warningRef.current ? "rgba(255,90,90,0.95)" : "rgba(255,120,120,0.4)"
+      ctx.strokeStyle = warningRef.current ? `rgba(255,70,70,${0.7 + Math.sin(now / 110) * 0.3})` : "rgba(255,120,120,0.4)"
       ctx.setLineDash([7, 7])
-      ctx.lineWidth = 1.8
+      ctx.lineWidth = warningRef.current ? 3 : 1.8
       ctx.beginPath(); ctx.moveTo(WALL_L, DANGER_Y); ctx.lineTo(WALL_R, DANGER_Y); ctx.stroke()
       ctx.setLineDash([])
       for (const b of bodies) {
@@ -573,21 +633,6 @@ export default function PlanetGame() {
         const scale = b.pop >= 1 ? 1 : (0.55 + 0.45 * easeOutBack(b.pop)) * (1 + Math.sin(b.pop * Math.PI * 2.4) * (1 - b.pop) * 0.17)
         drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
       }
-      // score popups at the merge spot, exactly as in the demo:
-      // Fredoka 700 21px, dark outline, fading while floating up.
-      // Drawn on the canvas inside the field, so the field and the
-      // layout around it never jump.
-      ctx.textAlign = "center"
-      for (const p of popupsRef.current) {
-        ctx.globalAlpha = Math.min(1, p.life * 1.6)
-        ctx.font = "700 21px 'Fredoka', system-ui, sans-serif"
-        ctx.fillStyle = p.color
-        ctx.strokeStyle = "rgba(10,12,40,0.65)"
-        ctx.lineWidth = 4
-        ctx.strokeText(p.text, p.x, p.y)
-        ctx.fillText(p.text, p.x, p.y)
-      }
-      ctx.globalAlpha = 1
       // aim guide, ghost at the landing spot, orbiting drop planet
       if (active && now >= cooldownRef.current) {
         const tier = currentRef.current
@@ -607,10 +652,16 @@ export default function PlanetGame() {
         ctx.lineWidth = 2
         ctx.beginPath(); ctx.moveTo(x, DROP_Y + r + 4); ctx.lineTo(x, landingY); ctx.stroke()
         ctx.setLineDash([])
-        drawPlanet(ctx, tier, x, landingY, 1, 0.28 + 0.1 * Math.sin(now * 0.005))
-        ctx.strokeStyle = "rgba(62,230,216,0.8)"
+        // Ghost is only a translucent outline, no face, so it can
+        // never be mistaken for a real planet or hide popups.
+        ctx.globalAlpha = 0.14 + 0.04 * Math.sin(now * 0.005)
+        ctx.fillStyle = PLANETS[tier].base
+        ctx.beginPath(); ctx.arc(x, landingY, r, 0, Math.PI * 2); ctx.fill()
+        ctx.globalAlpha = 1
+        ctx.strokeStyle = "rgba(62,230,216,0.85)"
+        ctx.lineWidth = 2
         ctx.setLineDash([5, 6])
-        ctx.beginPath(); ctx.arc(x, landingY, r + 3, 0, Math.PI * 2); ctx.stroke()
+        ctx.beginPath(); ctx.arc(x, landingY, r + 2, 0, Math.PI * 2); ctx.stroke()
         ctx.setLineDash([])
         const bobY = DROP_Y + Math.sin(now * 0.003) * 2.5
         ctx.strokeStyle = "rgba(62,230,216,0.65)"
@@ -623,6 +674,21 @@ export default function PlanetGame() {
         ctx.fill()
         drawPlanet(ctx, tier, x, bobY, 1, 1)
       }
+      // score popups at the merge spot, exactly as in the demo:
+      // Fredoka 700 21px, dark outline, fading while floating up.
+      // Drawn on the canvas inside the field, so the field and the
+      // layout around it never jump.
+      ctx.textAlign = "center"
+      for (const p of popupsRef.current) {
+        ctx.globalAlpha = Math.min(1, p.life * 1.6)
+        ctx.font = "700 21px 'Fredoka', system-ui, sans-serif"
+        ctx.fillStyle = p.color
+        ctx.strokeStyle = "rgba(10,12,40,0.65)"
+        ctx.lineWidth = 4
+        ctx.strokeText(p.text, p.x, p.y)
+        ctx.fillText(p.text, p.x, p.y)
+      }
+      ctx.globalAlpha = 1
     }
     raf = requestAnimationFrame(step)
     return () => cancelAnimationFrame(raf)
@@ -631,6 +697,7 @@ export default function PlanetGame() {
   useEffect(() => { currentRef.current = current }, [current])
 
   const loadBoard = useCallback(async (which: "all" | "week") => {
+    setBoardLoading(true)
     try {
       const res = await fetch(`/api/leaderboard?range=${which}`, { cache: "no-store" })
       const data = await res.json()
@@ -639,6 +706,7 @@ export default function PlanetGame() {
       const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
       setEntries((data.entries as (Entry & { player_key?: string })[]).map((e) => ({ ...e, mine: !!player && e.player_key === player })))
     } catch { setBoardOffline(true); setEntries([]) }
+    finally { setBoardLoading(false) }
   }, [])
 
   useEffect(() => { if (panel === "board") void loadBoard(tab) }, [panel, tab, loadBoard])
@@ -747,10 +815,14 @@ export default function PlanetGame() {
     try {
       if (navigator.canShare?.(shareData)) {
         await navigator.share(shareData)
+        setToast("Shared · link included")
+        window.setTimeout(() => setToast(""), 3000)
         return
       }
       if (navigator.canShare?.(fileShareData)) {
         await navigator.share(fileShareData)
+        setToast("Shared · link included")
+        window.setTimeout(() => setToast(""), 3000)
         return
       }
       throw new Error("no file share")
@@ -765,10 +837,23 @@ export default function PlanetGame() {
       // pasted next to the downloaded image.
       let copied = false
       try { await navigator.clipboard.writeText(shareText); copied = true } catch { /* clipboard unavailable */ }
-      setNotice(copied ? "Image downloaded · link copied" : "Result image downloaded.")
-      window.setTimeout(() => setNotice(""), 3500)
+      setToast(copied ? "Image downloaded · link copied" : "Result image downloaded")
+      window.setTimeout(() => setToast(""), 3500)
     }
   }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return
+      if (e.key === "ArrowLeft") { e.preventDefault(); aimXRef.current = Math.max(WALL_L, aimXRef.current - (e.shiftKey ? 26 : 14)) }
+      else if (e.key === "ArrowRight") { e.preventDefault(); aimXRef.current = Math.min(WALL_R, aimXRef.current + (e.shiftKey ? 26 : 14)) }
+      else if (e.key === " " || e.key === "ArrowDown") { e.preventDefault(); drop() }
+      else if (e.key.toLowerCase() === "p") setPaused((v) => !v)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [drop])
 
   const pointerX = (e: { clientX: number; currentTarget: HTMLElement }) => {
     const rect = e.currentTarget.getBoundingClientRect()
@@ -776,6 +861,9 @@ export default function PlanetGame() {
     aimXRef.current = (e.clientX - rect.left - view.offsetX) / view.scale
   }
 
+  const icon = (path: ReactNode) => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{path}</svg>
+  )
   const btn = "flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full text-sm leading-none text-[#f2f4ff]"
 
   const nudge = (dir: number) => {
@@ -793,7 +881,7 @@ export default function PlanetGame() {
           </div>
           <div className="h-[13px] truncate text-[10px] leading-[13px] text-[#9aa3c7]">
             Best: <span className="font-semibold text-[#ffd34d]">{fmt(Math.max(best, score))}</span>
-            {biggest >= 0 ? <span> · Biggest: {PLANETS[biggest].name}</span> : null}
+            <span> · Now: {PLANETS[current].name}</span>{biggest >= 0 ? <span> · Biggest: {PLANETS[biggest].name}</span> : null}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -804,16 +892,16 @@ export default function PlanetGame() {
             </div>
             <div className="h-[12px] w-full truncate text-center text-[10px] font-semibold leading-[12px] text-[#f2f4ff]">{PLANETS[next].name}</div>
           </div>
-          <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? "🔊" : "🔇"}</button>
-          <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>ℹ️</button>
-          <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? "▶️" : "⏸️"}</button>
+          <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></>) : icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></>)}</button>
+          <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => setPanel(panel === "info" ? "none" : "info")}>{icon(<><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.5" fill="currentColor"/></>)}</button>
+          <button type="button" className={`${btn} bg-[#121836] text-sm`} aria-label={paused ? "Resume" : "Pause"} onClick={() => setPaused(!paused)}>{paused ? icon(<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>) : icon(<><path d="M9 5v14M15 5v14" strokeWidth="3"/></>)}</button>
         </div>
       </header>
 
       {/* Slim hint/banner/warning line: fixed 20px */}
       <div className="flex h-5 shrink-0 items-center justify-center overflow-hidden px-3 text-center">
         {danger && !over && !paused ? (
-          <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Over the red line – merge now or the game ends!</span>
+          <span className="truncate text-[13px] font-bold text-[#ff8a8a]">⚠️ Over the red line – {dangerSecs.toFixed(1)}s to merge!</span>
         ) : banner || notice ? (
           <span className="truncate text-sm font-bold text-[#ffd34d]">{banner || notice}</span>
         ) : warning ? (
@@ -837,11 +925,29 @@ export default function PlanetGame() {
           onPointerMove={(e) => { if (e.buttons > 0 || e.pointerType === "mouse") pointerX(e) }}
           onPointerUp={(e) => { pointerX(e); drop() }}
         />
+        {!ready && (
+          <div className="absolute inset-0 flex items-center justify-center bg-[#070b18]/70 text-sm font-semibold text-indigo-200">Loading planets…</div>
+        )}
+        {toast && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-50 flex justify-center px-4">
+            <span className="rounded-full bg-[#ffb340] px-4 py-2 text-sm font-bold text-[#2a1800] shadow-lg">{toast}</span>
+          </div>
+        )}
         {paused && !over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#070b18]/80">
             <div className="text-3xl font-bold text-white">Paused</div>
             <button type="button" className="rounded-full bg-[#ffb340] px-8 py-3 text-lg font-bold text-[#2a1800]" onClick={() => setPaused(false)}>Keep playing</button>
-            <button type="button" className="rounded-full bg-white/10 px-8 py-3 text-lg font-bold text-white" onClick={restart}>Restart</button>
+            {confirmRestart ? (
+              <>
+                <div className="text-base text-indigo-200">Discard {fmt(score)} points and restart?</div>
+                <div className="flex gap-2">
+                  <button type="button" className="rounded-full bg-white/10 px-6 py-3 text-base font-bold text-white" onClick={() => setConfirmRestart(false)}>Keep run</button>
+                  <button type="button" className="rounded-full bg-[#ff8a8a] px-6 py-3 text-base font-bold text-[#2a0a0a]" onClick={restart}>Restart</button>
+                </div>
+              </>
+            ) : (
+              <button type="button" className="rounded-full bg-white/10 px-8 py-3 text-lg font-bold text-white" onClick={() => (score > 0 ? setConfirmRestart(true) : restart())}>Restart</button>
+            )}
           </div>
         )}
         {over && (
@@ -850,6 +956,8 @@ export default function PlanetGame() {
             <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[Math.max(0, biggest)].name}</strong></div>
             <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
             <div className="text-base text-indigo-200">Best: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong></div>
+            <div className="text-sm text-indigo-300">{finalStats.drops} drops · longest chain ×{Math.max(1, finalStats.longestChain)} · {Math.floor(finalStats.seconds / 60)}:{String(finalStats.seconds % 60).padStart(2, "0")} min</div>
+            {(() => { const m = todaysMission(); const done = ("tier" in m && biggest >= m.tier) || ("chain" in m && finalStats.longestChain >= m.chain) || ("score" in m && score >= m.score); return <div className="text-sm font-semibold text-teal-300">Today&apos;s mission: {m.label} {done ? "✓ done" : ""}</div> })()}
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
               <input
@@ -869,7 +977,8 @@ export default function PlanetGame() {
           </div>
         )}
         {panel !== "none" && (
-          <div className="absolute inset-x-3 top-3 max-h-[92%] overflow-y-auto rounded-3xl bg-[#0d1330]/97 p-4 text-white shadow-xl">
+          <div className="absolute inset-0 z-40 bg-[#070b18]/60" onClick={() => setPanel("none")}>
+          <div className="absolute inset-x-3 top-3 max-h-[92%] overflow-y-auto rounded-3xl bg-[#0d1330]/97 p-4 text-white shadow-xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div className="text-xl font-bold">{panel === "board" ? "Leaderboard" : "How to play"}</div>
               <button type="button" className={`${btn} bg-[#121836]`} aria-label="Close" onClick={() => setPanel("none")}>✕</button>
@@ -890,6 +999,8 @@ export default function PlanetGame() {
                   ))}
                 </ul>
                 <p className="mt-3">Tip: keep big planets at the bottom and merge in chains for up to ×5 points.</p>
+                <p className="mt-3 font-bold text-teal-300">Today&apos;s mission: {todaysMission().label}</p>
+                <p className="mt-1 text-indigo-300">Optional – the endless game never locks. Keyboard: ← → aim, Space drops, P pauses.</p>
               </div>
             ) : (
               <div className="mt-2">
@@ -902,8 +1013,8 @@ export default function PlanetGame() {
                   ))}
                 </div>
                 <div className="mt-3 text-[15px] text-indigo-100">
-                  Your best: <strong className="text-amber-200">{fmt(best)}</strong>
-                  {bestDate ? <span className="text-indigo-300"> · {new Date(`${bestDate}T00:00:00`).toLocaleDateString("en-US")}</span> : null}
+                  Your best{score > best ? " (incl. current game)" : ""}: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong>
+                  {bestDate ? <span className="text-indigo-300"> · {new Date(`${bestDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span> : null}
                   {games > 0 ? <span className="text-indigo-300"> · {games} {games === 1 ? "game" : "games"}</span> : null}
                   {savedName ? <span className="text-indigo-300"> · playing as {savedName}</span> : null}
                 </div>
@@ -927,7 +1038,9 @@ export default function PlanetGame() {
                     {savedName ? "Rename" : "Save name"}
                   </button>
                 </div>
-                {boardOffline ? (
+                {boardLoading ? (
+                  <p className="mt-3 text-[15px] text-indigo-200">Loading leaderboard…</p>
+                ) : boardOffline ? (
                   <p className="mt-3 text-[15px] text-indigo-200">The public leaderboard is offline right now. Your own best score is saved on this device.</p>
                 ) : entries.length === 0 ? (
                   <p className="mt-3 text-[15px] text-indigo-200">No scores yet – be the first on the list!</p>
@@ -944,6 +1057,7 @@ export default function PlanetGame() {
               </div>
             )}
           </div>
+          </div>
         )}
       </div>
 
@@ -953,13 +1067,13 @@ export default function PlanetGame() {
             exactly centred, leaderboard right: symmetric columns keep the
             Drop button in the middle regardless of the side buttons. */}
         <div className="grid h-11 grid-cols-[2.5rem_1.25rem_minmax(0,1fr)_1.25rem_2.5rem] items-center gap-1.5">
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-start rounded-full bg-[#121836] text-base leading-none" aria-label="Share" onClick={() => void share()}>📸</button>
-          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move left" onClick={() => nudge(-1)}>‹</button>
-          <button type="button" className="h-10 w-full min-w-0 max-w-[220px] justify-self-center truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-45" onClick={drop}>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-start rounded-full bg-[#121836] text-base leading-none text-[#f2f4ff]" aria-label="Share result" onClick={() => void share()}>{icon(<><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="5.5" r="2.5"/><circle cx="17" cy="18.5" r="2.5"/><path d="m8.2 10.8 6.6-4M8.2 13.2l6.6 4"/></>)}</button>
+          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move left" disabled={over || paused || panel !== "none"} onClick={() => nudge(-1)}>‹</button>
+          <button type="button" disabled={over || paused || panel !== "none"} className="h-10 w-full min-w-0 max-w-[220px] justify-self-center truncate rounded-full bg-[#ffb340] px-4 text-[15px] font-extrabold text-[#2a1800] disabled:opacity-40" onClick={drop}>
             Drop planet
           </button>
-          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move right" onClick={() => nudge(1)}>›</button>
-          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>🏆</button>
+          <button type="button" className="flex h-10 w-5 shrink-0 items-center justify-center justify-self-center text-xl leading-none text-[#9aa3c7] opacity-60" aria-label="Move right" disabled={over || paused || panel !== "none"} onClick={() => nudge(1)}>›</button>
+          <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center justify-self-end rounded-full bg-[#121836] text-base leading-none text-[#f2f4ff]" aria-label="Leaderboard" onClick={() => setPanel(panel === "board" ? "none" : "board")}>{icon(<><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17v3"/></>)}</button>
         </div>
         <div className="mt-1 flex h-10 items-end overflow-hidden" aria-label="Planet order from Moon to Sun">
           {PLANETS.map((p, i) => {

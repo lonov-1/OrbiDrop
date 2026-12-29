@@ -544,3 +544,8 @@ html[data-christmas="true"][data-theme="dark"] .orbifall-legal-main {
     animation: none;
   }
 }
+
+
+/* Focus ring only for keyboard navigation, never stuck after a tap. */
+:focus:not(:focus-visible) { outline: none; }
+:focus-visible { outline: 2px solid #3ee6d8; outline-offset: 2px; }
