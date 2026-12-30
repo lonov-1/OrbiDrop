@@ -126,6 +126,16 @@ type Body = {
   danger: number
 }
 
+// Drawn size of a freshly merged planet while it pops in. The
+// overshoot peaks at ~1.047x, so two popping planets can already
+// look touching while their physics circles are still a few px
+// apart; the merge check uses this same scale (see below).
+function popScale(pop: number) {
+  if (pop >= 1) return 1
+  const easeOutBack = 1 + 2.70158 * Math.pow(pop - 1, 3) + 1.70158 * Math.pow(pop - 1, 2)
+  return (0.55 + 0.45 * easeOutBack) * (1 + Math.sin(pop * Math.PI * 2.4) * (1 - pop) * 0.17)
+}
+
 type Entry = { name: string; score: number; biggest: number; created_at: string; mine?: boolean }
 type BoardRange = "all" | "week"
 type BoardData = { entries: Entry[]; offline: boolean }
@@ -601,6 +611,16 @@ export default function PlanetGame() {
         // of standing and merging by themselves (see header note).
         const sub = 3
         const sdt = dt / sub
+        // Same-tier pairs that touched (within merge slack) at any
+        // point during this frame's physics. The merge check below
+        // only sees end-of-frame positions, and a pair that meets
+        // in an early substep can bounce back past the slack by
+        // frame end - at 30 fps / under jank that left visibly
+        // touching planets unmerged (simulation: ~1 such contact
+        // per game at dt=33ms, none at 60 fps). Latching the
+        // contact makes every real touch merge, without widening
+        // the merge distance itself.
+        const touchedPairs = new Set<string>()
         for (let stepI = 0; stepI < sub; stepI++) {
           for (const b of bodies) {
             const r = PLANETS[b.tier].r
@@ -625,6 +645,10 @@ export default function PlanetGame() {
                 const ra = PLANETS[a.tier].r, rb = PLANETS[b.tier].r
                 let dx = b.x - a.x, dy = b.y - a.y
                 const min = ra + rb
+                if (a.tier === b.tier) {
+                  const slack = ra * 2 * 1.03 + 1
+                  if (dx * dx + dy * dy <= slack * slack) touchedPairs.add(`${a.id}:${b.id}`)
+                }
                 if (dx * dx + dy * dy >= min * min) continue
                 let dist = Math.hypot(dx, dy)
                 if (dist < 0.01) { dx = (Math.random() - 0.5) * 2; dy = -1; dist = 1 }
@@ -674,6 +698,12 @@ export default function PlanetGame() {
         // planets could look touching without merging. The slack
         // (Moon +2.1, Venus +3.2, Saturn +5.9, Sun +7.8 logical
         // px) covers that without merging across a visible gap.
+        // Two more cases are latched here: a pair that touched
+        // during this frame's substeps but bounced back past the
+        // slack by frame end (touchedPairs, see physics above),
+        // and a pair whose drawn pop circles already touch even
+        // though the physics gap is still a few px. Both merge
+        // only on a touch the player actually saw.
         // Saturn's ring (1.38r) and the Sun's rays (1.24r) stay
         // decoration beyond the body. Each body at most one
         // merge per frame, new bodies are not rechecked until the
@@ -689,7 +719,9 @@ export default function PlanetGame() {
             const a = bodies[i], b = bodies[j]
             if (used.has(a.id) || used.has(b.id)) continue
             if (a.tier !== b.tier) continue
-            if (Math.hypot(b.x - a.x, b.y - a.y) > PLANETS[a.tier].r * 2 * 1.03 + 1) continue
+            const r = PLANETS[a.tier].r
+            const mergeDist = Math.max(r * 2 * 1.03 + 1, r * (popScale(a.pop) + popScale(b.pop)) + 0.5)
+            if (!touchedPairs.has(`${a.id}:${b.id}`) && Math.hypot(b.x - a.x, b.y - a.y) > mergeDist) continue
             used.add(a.id); used.add(b.id)
             const tier = a.tier
             const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
@@ -837,8 +869,7 @@ export default function PlanetGame() {
       ctx.beginPath(); ctx.moveTo(WALL_L, DANGER_Y); ctx.lineTo(WALL_R, DANGER_Y); ctx.stroke()
       ctx.setLineDash([])
       for (const b of bodies) {
-        const easeOutBack = (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2)
-        const scale = b.pop >= 1 ? 1 : (0.55 + 0.45 * easeOutBack(b.pop)) * (1 + Math.sin(b.pop * Math.PI * 2.4) * (1 - b.pop) * 0.17)
+        const scale = popScale(b.pop)
         // Clip decoration that reaches past the body (Saturn's ring,
         // the Sun's rays) to the glass container, so it never pokes
         // out over the field edge when the planet rests at a wall.
