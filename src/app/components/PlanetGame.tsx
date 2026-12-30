@@ -864,15 +864,20 @@ export default function PlanetGame() {
     boardInflightRef.current.add(which)
     setBoardLoadingTabs((prev) => ({ ...prev, [which]: true }))
     try {
-      const res = await fetch(`/api/leaderboard?range=${which}`, { cache: "no-store" })
+      const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
+      // Only our own key goes to the server (header, not URL) so it can flag
+      // our entry with mine: true; other players' keys are never sent back.
+      const res = await fetch(`/api/leaderboard?range=${which}`, {
+        cache: "no-store",
+        headers: player ? { "x-orbidrop-player-key": player } : undefined,
+      })
       const data = await res.json()
       if (!res.ok || data.offline) throw new Error("offline")
-      const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
       const fresh: BoardData = {
         offline: false,
-        entries: (data.entries as (Entry & { player_key?: string })[]).map((e) => ({
+        entries: (data.entries as Entry[]).map((e) => ({
           name: e.name, score: e.score, biggest: e.biggest, created_at: e.created_at,
-          mine: !!player && e.player_key === player,
+          mine: e.mine === true,
         })),
       }
       setBoardCache((prev) => {
