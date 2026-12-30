@@ -135,17 +135,33 @@ type Popup = { x: number; y: number; text: string; life: number; color: string }
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Progressive drop pool (2026-12-29): the first drops stay friendly
-// (Moon 36%, Mercury 33%, Mars 25%, Venus 6%), then small planets
-// fade out and bigger ones take over - from drop 25 Moon 14%,
-// Mercury 28%, Mars 40%, Venus 18%; from drop 60 no Moon at all,
-// Mercury 18%, Mars 46%, Venus 36%. The container fills faster
-// late in the run and a blind same-column stack gets blockers it
-// cannot sort, while aimed play can place Mars/Venus on their own
-// kind. Earth and higher never drop; they are built by merging, so
-// Jupiter stays a reward and the Sun a rare goal.
+// Drop pool like the original Suika (2026-12-30): Leon ruled out
+// an aim reset - the aim position stays where the player left it,
+// exactly like Suika's dropper. Instead the pool does the work.
+// The first 6 drops stay friendly (Moon 36%, Mercury 33%, Mars
+// 25%, Venus 6%, like Suika's gentle opening), then all four
+// droppable planets are equally likely at 25% each for the rest
+// of the run, so a bigger Venus regularly disturbs a blind corner
+// pile instead of small planets sorting themselves along the
+// wall, while aimed play can place Mars/Venus on their own kind.
+// Earth and higher never drop; they are built by merging, so
+// Jupiter stays a reward and the Sun a rare goal. Simulation
+// screening (40 seeded games per strategy, exact physics, greedy
+// targeted bot, same seeds, 1.2 s per drop, median): old
+// progressive pool blind 83 drops / 8,985 / Saturn (Jupiter
+// 9/40), targeted 112 / 14,165 / Jupiter (20/40, Sun 2/40),
+// scattered 97 / 10,780; equal-25% from the start blind 79 /
+// 8,500 (Jupiter 4/40), targeted 113 / 13,275 / Jupiter (21/40);
+// chosen friendly-start variant blind 82 / 8,235 / Saturn
+// (Jupiter 3/40), targeted 107 / 12,145 (Jupiter 19/40, Sun
+// 0/40), scattered 92 / 9,135; game over 40/40 everywhere, no
+// early game overs. Sharper progressive pools and late
+// sharpening raised the blind Jupiter rate again, and letting
+// Earth drop (true Suika five) hurt targeted play and caused
+// early game overs, so Earth still never drops. Simulation is
+// only a screening step; the preview needs a real playtest.
 function randomTier(drops = 0) {
-  const pool = drops >= 60 ? [0, 0.18, 0.46, 0.36] : drops >= 25 ? [0.14, 0.28, 0.40, 0.18] : [0.36, 0.33, 0.25, 0.06]
+  const pool = drops >= 6 ? [0.25, 0.25, 0.25, 0.25] : [0.36, 0.33, 0.25, 0.06]
   const roll = Math.random()
   let acc = 0
   for (let tier = 0; tier < pool.length; tier++) {
