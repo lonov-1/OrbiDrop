@@ -33,6 +33,24 @@ function weekStartVienna(): string {
 
 type Row = { name: string; score: number; biggest: number; player_key: string; created_at: string }
 
+// The caller's own player key arrives in a header (never in the URL, so it
+// does not end up in logs) and is only used to flag their own entry. Other
+// players' keys never leave the server.
+function callerPlayerKey(req: Request): string {
+  const raw = req.headers.get("x-orbidrop-player-key") || ""
+  return /^[A-Za-z0-9\-]{8,64}$/.test(raw) ? raw : ""
+}
+
+function publicEntries(rows: Row[], callerKey: string) {
+  return rows.map((row) => ({
+    name: row.name,
+    score: row.score,
+    biggest: row.biggest,
+    created_at: row.created_at,
+    mine: !!callerKey && row.player_key === callerKey,
+  }))
+}
+
 function topPerPlayer(rows: Row[], limit = 10) {
   const seen = new Set<string>()
   const out: Row[] = []
@@ -58,7 +76,7 @@ export async function GET(req: Request) {
   if (range === "week") query = query.gte("created_at", weekStartVienna())
   const { data, error } = await query
   if (error) return NextResponse.json({ offline: true, entries: [], error: error.message }, { status: 503 })
-  return NextResponse.json({ offline: false, entries: topPerPlayer((data || []) as Row[]) })
+  return NextResponse.json({ offline: false, entries: publicEntries(topPerPlayer((data || []) as Row[]), callerPlayerKey(req)) })
 }
 
 export async function POST(req: Request) {

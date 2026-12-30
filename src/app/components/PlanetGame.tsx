@@ -46,6 +46,48 @@ const H = 580
 // over 20/20 both - blind stays at ~59% of targeted. Simulation
 // is only a screening step; the preview still needs a real
 // playtest.
+// 2026-12-30 wall-exploit tuning: real play showed blind
+// always-at-the-wall drops beating targeted play (101 drops /
+// 12,925 / Jupiter blind vs 82 / 8,935 / Saturn targeted) - the
+// wall sorted the pile by itself and sticky friction kept blind
+// columns standing instead of toppling into the middle. The pile
+// is now much less sticky and livelier: floor friction
+// vx *= 0.995 (was 0.96), tangential friction 0.01 (was 0.05),
+// planet restitution 0.34 (was 0.22) and wall restitution 0.5
+// (was 0.22), so columns roll, topple and bounce off the wall
+// into the field instead of sorting themselves, while aimed
+// drops still land where the ghost shows. Danger line, field,
+// planet sizes, progressive pool and merge slack unchanged.
+// Simulation screening (40 seeded games per strategy, exact
+// physics, greedy targeted bot, same seeds, median): before
+// blind 88 drops / 9,740 / Saturn (Jupiter 12/40), targeted
+// 122 / 17,860 / Jupiter (30/40, Sun 1/40), scattered 94 /
+// 11,020 / Saturn (12/40); after blind 83 / 9,685 / Saturn
+// (Jupiter 7/40), targeted 124 / 18,640 / Jupiter (32/40,
+// Sun 2/40), scattered 97 / 11,855 / Saturn (13/40); game
+// over 40/40 everywhere. Blind Jupiter rate nearly halved,
+// targeted play slightly better - aiming counts more. Still
+// only a screening step; the preview needs a real playtest.
+// Fine-tuning after that playtest (targeted 63 drops / 7,090 /
+// Saturn, no game over; blind left game over at 67 / 4,680 /
+// Uranus and Saturn / 6,075 by drop 62 in a second blind run -
+// the toppling column still fed auto-chains): only one screw
+// turned, tangential friction 0.01 -> 0.05, everything else
+// (wall restitution 0.5, floor vx *= 0.995, restitution 0.34)
+// stays lively, so this is not back to the sticky tuning.
+// Lowering wall restitution to 0.35 was simulated too and
+// rejected: it helped blind play instead of hurting it.
+// Simulation screening (40 seeded games per strategy, exact
+// physics, greedy targeted bot, same seeds, 0.9 s per drop,
+// median): before blind 95 drops / 12,235 / Saturn (Jupiter
+// 15/40), targeted 114 / 17,045 / Jupiter (26/40, Sun 1/40),
+// scattered 99 / 12,085; after blind 89 / 10,335 / Saturn
+// (Jupiter 11/40), targeted 113 / 16,110 / Jupiter (28/40,
+// Sun 2/40), scattered 92 / 10,670; game over 40/40
+// everywhere. At 1.2 s per drop the separation is clearer:
+// blind Jupiter 8/40 -> 4/40, targeted Jupiter 17/40 ->
+// 24/40. Blind still scores in simulation, so the real
+// playtest decides whether this is enough.
 // Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
 // decays at dt * 2; game over at > 1.35 s.
@@ -93,17 +135,33 @@ type Popup = { x: number; y: number; text: string; life: number; color: string }
 
 const fmt = (n: number) => n.toLocaleString("en-US")
 
-// Progressive drop pool (2026-12-29): the first drops stay friendly
-// (Moon 36%, Mercury 33%, Mars 25%, Venus 6%), then small planets
-// fade out and bigger ones take over - from drop 25 Moon 14%,
-// Mercury 28%, Mars 40%, Venus 18%; from drop 60 no Moon at all,
-// Mercury 18%, Mars 46%, Venus 36%. The container fills faster
-// late in the run and a blind same-column stack gets blockers it
-// cannot sort, while aimed play can place Mars/Venus on their own
-// kind. Earth and higher never drop; they are built by merging, so
-// Jupiter stays a reward and the Sun a rare goal.
+// Drop pool like the original Suika (2026-12-30): Leon ruled out
+// an aim reset - the aim position stays where the player left it,
+// exactly like Suika's dropper. Instead the pool does the work.
+// The first 6 drops stay friendly (Moon 36%, Mercury 33%, Mars
+// 25%, Venus 6%, like Suika's gentle opening), then all four
+// droppable planets are equally likely at 25% each for the rest
+// of the run, so a bigger Venus regularly disturbs a blind corner
+// pile instead of small planets sorting themselves along the
+// wall, while aimed play can place Mars/Venus on their own kind.
+// Earth and higher never drop; they are built by merging, so
+// Jupiter stays a reward and the Sun a rare goal. Simulation
+// screening (40 seeded games per strategy, exact physics, greedy
+// targeted bot, same seeds, 1.2 s per drop, median): old
+// progressive pool blind 83 drops / 8,985 / Saturn (Jupiter
+// 9/40), targeted 112 / 14,165 / Jupiter (20/40, Sun 2/40),
+// scattered 97 / 10,780; equal-25% from the start blind 79 /
+// 8,500 (Jupiter 4/40), targeted 113 / 13,275 / Jupiter (21/40);
+// chosen friendly-start variant blind 82 / 8,235 / Saturn
+// (Jupiter 3/40), targeted 107 / 12,145 (Jupiter 19/40, Sun
+// 0/40), scattered 92 / 9,135; game over 40/40 everywhere, no
+// early game overs. Sharper progressive pools and late
+// sharpening raised the blind Jupiter rate again, and letting
+// Earth drop (true Suika five) hurt targeted play and caused
+// early game overs, so Earth still never drops. Simulation is
+// only a screening step; the preview needs a real playtest.
 function randomTier(drops = 0) {
-  const pool = drops >= 60 ? [0, 0.18, 0.46, 0.36] : drops >= 25 ? [0.14, 0.28, 0.40, 0.18] : [0.36, 0.33, 0.25, 0.06]
+  const pool = drops >= 6 ? [0.25, 0.25, 0.25, 0.25] : [0.36, 0.33, 0.25, 0.06]
   const roll = Math.random()
   let acc = 0
   for (let tier = 0; tier < pool.length; tier++) {
@@ -154,6 +212,7 @@ export default function PlanetGame() {
   const [savedName, setSavedName] = useState("")
   const [rank, setRank] = useState<number | null>(null)
   const [notice, setNotice] = useState("")
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle")
   const [games, setGames] = useState(0)
   const [warning, setWarning] = useState(false)
   const warningRef = useRef(false)
@@ -490,6 +549,7 @@ export default function PlanetGame() {
     setRank(null)
     setBanner("")
     setNotice("")
+    setSaveState("idle")
     chainRef.current = { count: 0, until: 0 }
     runCountedRef.current = false
     try { localStorage.removeItem("orbidrop-planet-run") } catch { /* ignore */ }
@@ -530,14 +590,15 @@ export default function PlanetGame() {
       if (active) {
         // Physics: 3 substeps, semi-implicit Euler, gravity 1900,
         // vx *= 0.999 air drag per substep, visual roll angle from vx,
-        // wall restitution 0.22, floor restitution 0.22 with the
-        // 42 px/s rest threshold and floor friction (vx *= 0.96),
-        // then 3 collision iterations with mass = r^2, 100% overlap
-        // correction split by inverse mass, restitution 0.22 and
-        // tangential friction 0.05, both only while approaching -
-        // friction halfway back from the too-sticky tuning, so equal
-        // big planets can still slowly roll together, while a blind
-        // tower still grows in its column and crosses the line.
+        // wall restitution 0.5 (planets bounce off the wall into the
+        // field instead of sorting along it), floor restitution 0.34
+        // with the 42 px/s rest threshold and light floor friction
+        // (vx *= 0.995), then 3 collision iterations with mass = r^2,
+        // 100% overlap correction split by inverse mass, restitution
+        // 0.34 and tangential friction 0.05, both only while
+        // approaching - much less sticky than the previous tuning,
+        // so blind columns roll and topple into the middle instead
+        // of standing and merging by themselves (see header note).
         const sub = 3
         const sdt = dt / sub
         for (let stepI = 0; stepI < sub; stepI++) {
@@ -548,13 +609,13 @@ export default function PlanetGame() {
             b.angle += (b.vx / r) * sdt * 0.85
             b.x += b.vx * sdt
             b.y += b.vy * sdt
-            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.22 }
-            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.22 }
+            if (b.x < WALL_L + r) { b.x = WALL_L + r; b.vx = Math.abs(b.vx) * 0.5 }
+            if (b.x > WALL_R - r) { b.x = WALL_R - r; b.vx = -Math.abs(b.vx) * 0.5 }
             if (b.y > FLOOR_Y - r) {
               b.y = FLOOR_Y - r
-              b.vy = -Math.abs(b.vy) * 0.22
+              b.vy = -Math.abs(b.vy) * 0.34
               if (Math.abs(b.vy) < 42) b.vy = 0
-              b.vx *= 0.96
+              b.vx *= 0.995
             }
           }
           for (let iter = 0; iter < 3; iter++) {
@@ -579,7 +640,7 @@ export default function PlanetGame() {
                 if (vn < 0) {
                   const tx = -ny, ty = nx
                   const vt = rvx * tx + rvy * ty
-                  const impulse = (-(1 + 0.22) * vn) / (1 / ma + 1 / mb)
+                  const impulse = (-(1 + 0.34) * vn) / (1 / ma + 1 / mb)
                   a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
                   b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
                   const friction = (-vt * 0.05) / (1 / ma + 1 / mb)
@@ -778,7 +839,15 @@ export default function PlanetGame() {
       for (const b of bodies) {
         const easeOutBack = (t: number) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2)
         const scale = b.pop >= 1 ? 1 : (0.55 + 0.45 * easeOutBack(b.pop)) * (1 + Math.sin(b.pop * Math.PI * 2.4) * (1 - b.pop) * 0.17)
+        // Clip decoration that reaches past the body (Saturn's ring,
+        // the Sun's rays) to the glass container, so it never pokes
+        // out over the field edge when the planet rests at a wall.
+        ctx.save()
+        ctx.beginPath()
+        ctx.roundRect(WALL_L - 5, 34, WALL_R - WALL_L + 10, 539, 18)
+        ctx.clip()
         drawPlanet(ctx, b.tier, b.x, b.y, scale, 1)
+        ctx.restore()
       }
       // The line is labelled, pulses, and counts down while a planet
       // is over it, so the pressure is readable before game over.
@@ -788,9 +857,21 @@ export default function PlanetGame() {
       ctx.fillStyle = "#ff8a8a"
       ctx.fillText("⚠ DANGER LINE", WALL_L + 6, DANGER_Y - 6)
       if (warningRef.current && dangerSecsRef.current > 0) {
-        ctx.textAlign = "right"
-        ctx.font = "800 16px 'Fredoka', system-ui, sans-serif"
-        ctx.fillText(`${dangerSecsRef.current.toFixed(1)}s`, WALL_R - 6, DANGER_Y - 6)
+        // Big pulsing countdown pill centred on the line, so the
+        // remaining time cannot be missed while deciding whether
+        // one more drop can still save the run.
+        const label = `⚠ ${dangerSecsRef.current.toFixed(1)}s`
+        ctx.font = "800 22px 'Fredoka', system-ui, sans-serif"
+        const tw = ctx.measureText(label).width
+        ctx.globalAlpha = 0.82 + Math.sin(now / 110) * 0.18
+        ctx.fillStyle = "#c62828"
+        ctx.beginPath()
+        ctx.roundRect(W / 2 - tw / 2 - 14, DANGER_Y - 40, tw + 28, 32, 16)
+        ctx.fill()
+        ctx.globalAlpha = 1
+        ctx.fillStyle = "#ffffff"
+        ctx.textAlign = "center"
+        ctx.fillText(label, W / 2, DANGER_Y - 17)
       }
       ctx.globalAlpha = 1
       ctx.textAlign = "center"
@@ -835,7 +916,12 @@ export default function PlanetGame() {
           ctx.setLineDash([])
         }
         const bobY = DROP_Y + Math.sin(now * 0.003) * 2.5
+        ctx.save()
+        ctx.beginPath()
+        ctx.roundRect(WALL_L - 5, 34, WALL_R - WALL_L + 10, 539, 18)
+        ctx.clip()
         drawPlanet(ctx, tier, x, bobY, readyNow ? 1 : 0.7 + 0.3 * coolProgress, readyNow ? 1 : 0.35 + 0.65 * coolProgress)
+        ctx.restore()
       }
       // score popups at the merge spot, exactly as in the demo:
       // Fredoka 700 21px, dark outline, fading while floating up.
@@ -864,15 +950,20 @@ export default function PlanetGame() {
     boardInflightRef.current.add(which)
     setBoardLoadingTabs((prev) => ({ ...prev, [which]: true }))
     try {
-      const res = await fetch(`/api/leaderboard?range=${which}`, { cache: "no-store" })
+      const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
+      // Only our own key goes to the server (header, not URL) so it can flag
+      // our entry with mine: true; other players' keys are never sent back.
+      const res = await fetch(`/api/leaderboard?range=${which}`, {
+        cache: "no-store",
+        headers: player ? { "x-orbidrop-player-key": player } : undefined,
+      })
       const data = await res.json()
       if (!res.ok || data.offline) throw new Error("offline")
-      const player = (() => { try { return localStorage.getItem("orbidrop-planet-player") || "" } catch { return "" } })()
       const fresh: BoardData = {
         offline: false,
-        entries: (data.entries as (Entry & { player_key?: string })[]).map((e) => ({
+        entries: (data.entries as Entry[]).map((e) => ({
           name: e.name, score: e.score, biggest: e.biggest, created_at: e.created_at,
-          mine: !!player && e.player_key === player,
+          mine: e.mine === true,
         })),
       }
       setBoardCache((prev) => {
@@ -901,6 +992,7 @@ export default function PlanetGame() {
   const submitScore = useCallback(async () => {
     const clean = name.trim().slice(0, 16)
     if (clean.length < 2) { setNotice("Pick a name with at least 2 characters."); return }
+    setSaveState("saving")
     try {
       localStorage.setItem("orbidrop-planet-name", clean)
       setSavedName(clean)
@@ -915,11 +1007,12 @@ export default function PlanetGame() {
         }),
       })
       const data = await res.json()
-      if (!res.ok || data.offline) { setNotice("Leaderboard is offline right now – your score is saved on this device."); return }
+      if (!res.ok || data.offline) { setSaveState("idle"); setNotice("Leaderboard is offline right now – your score is saved on this device."); return }
       void loadBoard("all"); void loadBoard("week")
       setRank(typeof data.rank === "number" ? data.rank : null)
-      setNotice(data.rank ? `You are #${data.rank} all time!` : "Score saved!")
-    } catch { setNotice("Leaderboard is offline right now – your score is saved on this device.") }
+      setSaveState("saved")
+      setNotice(data.rank ? `Saved – you are #${data.rank} all time!` : "Saved!")
+    } catch { setSaveState("idle"); setNotice("Leaderboard is offline right now – your score is saved on this device.") }
   }, [name, loadBoard])
 
   const share = useCallback(async () => {
@@ -1177,12 +1270,12 @@ export default function PlanetGame() {
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
               <input
                 value={name}
-                onChange={(e) => setName(e.target.value.slice(0, 16))}
+                onChange={(e) => { setName(e.target.value.slice(0, 16)); if (saveState === "saved") setSaveState("idle") }}
                 placeholder="Your name"
                 aria-label="Your name for the leaderboard"
                 className="h-11 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
               />
-              <button type="button" className="h-11 shrink-0 rounded-full bg-[#ffb340] px-4 font-bold text-[#2a1800]" onClick={() => void submitScore()}>Save</button>
+              <button type="button" disabled={saveState !== "idle"} className={`h-11 shrink-0 rounded-full px-4 font-bold ${saveState === "saved" ? "bg-[#2e7d32] text-white" : "bg-[#ffb340] text-[#2a1800]"} ${saveState === "saving" ? "opacity-70" : ""}`} onClick={() => void submitScore()}>{saveState === "saved" ? "Saved ✓" : saveState === "saving" ? "Saving…" : "Save"}</button>
             </div>
             <div className="flex h-6 items-center overflow-hidden text-sm text-indigo-200"><span className="truncate">{notice}</span></div>
             <div className="flex gap-2">
