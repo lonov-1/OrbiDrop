@@ -68,6 +68,26 @@ const H = 580
 // over 40/40 everywhere. Blind Jupiter rate nearly halved,
 // targeted play slightly better - aiming counts more. Still
 // only a screening step; the preview needs a real playtest.
+// Fine-tuning after that playtest (targeted 63 drops / 7,090 /
+// Saturn, no game over; blind left game over at 67 / 4,680 /
+// Uranus and Saturn / 6,075 by drop 62 in a second blind run -
+// the toppling column still fed auto-chains): only one screw
+// turned, tangential friction 0.01 -> 0.05, everything else
+// (wall restitution 0.5, floor vx *= 0.995, restitution 0.34)
+// stays lively, so this is not back to the sticky tuning.
+// Lowering wall restitution to 0.35 was simulated too and
+// rejected: it helped blind play instead of hurting it.
+// Simulation screening (40 seeded games per strategy, exact
+// physics, greedy targeted bot, same seeds, 0.9 s per drop,
+// median): before blind 95 drops / 12,235 / Saturn (Jupiter
+// 15/40), targeted 114 / 17,045 / Jupiter (26/40, Sun 1/40),
+// scattered 99 / 12,085; after blind 89 / 10,335 / Saturn
+// (Jupiter 11/40), targeted 113 / 16,110 / Jupiter (28/40,
+// Sun 2/40), scattered 92 / 10,670; game over 40/40
+// everywhere. At 1.2 s per drop the separation is clearer:
+// blind Jupiter 8/40 -> 4/40, targeted Jupiter 17/40 ->
+// 24/40. Blind still scores in simulation, so the real
+// playtest decides whether this is enough.
 // Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
 // decays at dt * 2; game over at > 1.35 s.
@@ -559,7 +579,7 @@ export default function PlanetGame() {
         // with the 42 px/s rest threshold and light floor friction
         // (vx *= 0.995), then 3 collision iterations with mass = r^2,
         // 100% overlap correction split by inverse mass, restitution
-        // 0.34 and tangential friction 0.01, both only while
+        // 0.34 and tangential friction 0.05, both only while
         // approaching - much less sticky than the previous tuning,
         // so blind columns roll and topple into the middle instead
         // of standing and merging by themselves (see header note).
@@ -607,7 +627,7 @@ export default function PlanetGame() {
                   const impulse = (-(1 + 0.34) * vn) / (1 / ma + 1 / mb)
                   a.vx -= (impulse / ma) * nx; a.vy -= (impulse / ma) * ny
                   b.vx += (impulse / mb) * nx; b.vy += (impulse / mb) * ny
-                  const friction = (-vt * 0.01) / (1 / ma + 1 / mb)
+                  const friction = (-vt * 0.05) / (1 / ma + 1 / mb)
                   a.vx -= (friction / ma) * tx; a.vy -= (friction / ma) * ty
                   b.vx += (friction / mb) * tx; b.vy += (friction / mb) * ty
                 }
