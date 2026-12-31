@@ -143,7 +143,9 @@ type BoardData = { entries: Entry[]; offline: boolean }
 // Score popup shown at the merge spot, exactly as in the demo.
 type Popup = { x: number; y: number; text: string; life: number; color: string }
 
-const fmt = (n: number) => n.toLocaleString("en-US")
+const fmt = (n: number) => (Number.isFinite(n) ? n : 0).toLocaleString("en-US")
+const clampTier = (n: unknown, fallback = 0) => Number.isFinite(n as number) ? Math.min(9, Math.max(0, Math.floor(n as number))) : fallback
+const safeNum = (n: unknown, fallback = 0) => Number.isFinite(n as number) ? (n as number) : fallback
 
 // Drop pool like the original Suika (2026-12-30): Leon ruled out
 // an aim reset - the aim position stays where the player left it,
@@ -617,6 +619,15 @@ export default function PlanetGame() {
     let last = performance.now()
     const step = (now: number) => {
       raf = requestAnimationFrame(step)
+      try { stepInner(now) } catch (err) {
+        // Last-resort guard: a canvas/physics exception on iOS must
+        // never become Next's white application-error page. Stop the
+        // run cleanly, keep the final score, store a short diagnostic.
+        try { localStorage.setItem("orbidrop-last-error", JSON.stringify({ at: new Date().toISOString(), message: err instanceof Error ? err.message : String(err), stack: err instanceof Error ? String(err.stack || "").slice(0, 800) : "" })) } catch { /* ignore */ }
+        try { finishGame() } catch { stateRef.current.over = true; setOver(true) }
+      }
+    }
+    const stepInner = (now: number) => {
       const canvas = canvasRef.current
       if (!canvas) return
       const ctx = canvas.getContext("2d")
@@ -1019,10 +1030,11 @@ export default function PlanetGame() {
       })
       const data = await res.json()
       if (!res.ok || data.offline) throw new Error("offline")
+      const rawEntries = Array.isArray(data.entries) ? data.entries : []
       const fresh: BoardData = {
         offline: false,
-        entries: (data.entries as Entry[]).map((e) => ({
-          name: e.name, score: e.score, biggest: e.biggest, created_at: e.created_at,
+        entries: rawEntries.filter((e: Entry) => e && typeof e.name === "string" && Number.isFinite(e.score)).map((e: Entry) => ({
+          name: e.name, score: e.score, biggest: clampTier(e.biggest), created_at: typeof e.created_at === "string" ? e.created_at : "",
           mine: e.mine === true,
         })),
       }
@@ -1105,7 +1117,7 @@ export default function PlanetGame() {
     ctx.font = "500 52px Fredoka, sans-serif"
     ctx.fillStyle = "#a5b4fc"
     ctx.fillText("planet merge game", 540, 252)
-    const tier = Math.max(0, stateRef.current.biggest)
+    const tier = clampTier(stateRef.current.biggest)
     // Biggest planet, normalised to the same big size whatever the tier,
     // drawn with the sharp in-game face and patterns.
     const targetR = 235
@@ -1228,16 +1240,16 @@ export default function PlanetGame() {
           </div>
           <div className="h-[13px] truncate text-[10px] leading-[13px] text-[#9aa3c7]">
             Best: <span className="font-semibold text-[#ffd34d]">{fmt(Math.max(best, score))}</span>
-            <span> · Now: {PLANETS[current].name}</span>{biggest >= 0 ? <span> · Biggest: {PLANETS[biggest].name}</span> : null}
+            <span> · Now: {PLANETS[clampTier(current)].name}</span>{biggest >= 0 ? <span> · Biggest: {PLANETS[clampTier(biggest)].name}</span> : null}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="flex h-[50px] w-[50px] shrink-0 flex-col items-center justify-center rounded-xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[next].name}`}>
+          <div className="flex h-[50px] w-[50px] shrink-0 flex-col items-center justify-center rounded-xl bg-[#121836] px-1" aria-label={`Next ${PLANETS[clampTier(next)].name}`}>
             <div className="text-[9px] font-semibold uppercase leading-none tracking-wide text-[#9aa3c7]">Next</div>
             <div className="flex h-[23px] w-[23px] items-center justify-center">
-              <PlanetIcon tier={next} size={Math.max(15, Math.min(24, PLANETS[next].r * 0.7))} />
+              <PlanetIcon tier={next} size={Math.max(15, Math.min(24, PLANETS[clampTier(next)].r * 0.7))} />
             </div>
-            <div className="h-[12px] w-full truncate text-center text-[10px] font-semibold leading-[12px] text-[#f2f4ff]">{PLANETS[next].name}</div>
+            <div className="h-[12px] w-full truncate text-center text-[10px] font-semibold leading-[12px] text-[#f2f4ff]">{PLANETS[clampTier(next)].name}</div>
           </div>
           <button type="button" className={btn} style={sound ? { background: "#1d3a4a", boxShadow: "inset 0 0 0 1px #3ee6d8" } : { background: "#121836", opacity: 0.7 }} aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={() => setSound(!sound)}>{sound ? icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></>) : icon(<><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor" stroke="none"/><path d="m16 9 6 6M22 9l-6 6"/></>)}</button>
           <button type="button" className={`${btn} bg-[#121836]`} aria-label="How to play" onClick={() => (panel === "info" ? closePanel() : setPanel("info"))}>{icon(<><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.5" fill="currentColor"/></>)}</button>
@@ -1405,7 +1417,7 @@ export default function PlanetGame() {
                     {entries.map((e, i) => (
                       <li key={`${e.name}-${i}`} className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 ${e.mine ? "bg-teal-400/20" : "bg-white/5"}`}>
                         <span className="min-w-0 truncate font-semibold">{i + 1}. {e.name}{e.mine ? " · YOU" : ""}</span>
-                        <span className="shrink-0 text-indigo-200">{PLANETS[Math.min(9, Math.max(0, e.biggest))].name} · <strong className="text-amber-200">{fmt(e.score)}</strong></span>
+                        <span className="shrink-0 text-indigo-200">{PLANETS[clampTier(e.biggest)].name} · <strong className="text-amber-200">{fmt(e.score)}</strong></span>
                       </li>
                     ))}
                   </ol>
