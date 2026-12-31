@@ -281,7 +281,27 @@ export default function PlanetGame() {
       const cachedBoard = localStorage.getItem("orbidrop-planet-board-cache")
       if (cachedBoard) {
         const parsed = JSON.parse(cachedBoard) as Partial<Record<BoardRange, BoardData>>
-        if (parsed && typeof parsed === "object") setBoardCache(parsed)
+        if (parsed && typeof parsed === "object") {
+          // Never trust the cache shape blindly: a stale or corrupt
+          // entry (entries missing/not an array) crashed the
+          // game-over render with a white application-error page.
+          const clean: Partial<Record<BoardRange, BoardData>> = {}
+          for (const range of ["all", "week"] as const) {
+            const data = parsed[range]
+            if (data && Array.isArray(data.entries)) {
+              clean[range] = {
+                offline: !!data.offline,
+                entries: data.entries.filter((e) => e && typeof e.name === "string" && Number.isFinite(e.score)).map((e) => ({
+                  name: e.name, score: e.score,
+                  biggest: Math.min(9, Math.max(0, Math.floor(Number(e.biggest) || 0))),
+                  created_at: typeof e.created_at === "string" ? e.created_at : "",
+                  mine: !!e.mine,
+                })),
+              }
+            }
+          }
+          setBoardCache(clean)
+        }
       }
     } catch { /* private mode */ }
     aimXRef.current = W / 2
@@ -315,10 +335,11 @@ export default function PlanetGame() {
           })
         if (bodies.length > 0 || (run.score ?? 0) > 0) {
           bodiesRef.current = bodies
-          const restoredScore = Math.max(0, run.score ?? 0)
+          const restoredScore = Number.isFinite(run.score) ? Math.max(0, run.score as number) : 0
           stateRef.current.score = restoredScore
           setScore(restoredScore)
-          const restoredBiggest = Math.max(Math.min(9, Math.max(-1, run.biggest ?? -1)), ...bodies.map((b) => b.tier))
+          const savedBiggest = Number.isFinite(run.biggest) ? Math.min(9, Math.max(-1, Math.floor(run.biggest as number))) : -1
+          const restoredBiggest = Math.max(savedBiggest, ...bodies.map((b) => b.tier), -1)
           stateRef.current.biggest = restoredBiggest
           setBiggest(restoredBiggest)
           if (Number.isInteger(run.current) && (run.current as number) >= 0 && (run.current as number) <= 3) {
@@ -330,9 +351,9 @@ export default function PlanetGame() {
             nextRef.current = run.next as number
           }
           statsRef.current = {
-            drops: Math.max(0, run.drops ?? 0),
-            longestChain: Math.max(0, run.longestChain ?? 0),
-            startedAt: performance.now() - Math.max(0, run.elapsed ?? 0) * 1000,
+            drops: Number.isFinite(run.drops) ? Math.max(0, run.drops as number) : 0,
+            longestChain: Number.isFinite(run.longestChain) ? Math.max(0, run.longestChain as number) : 0,
+            startedAt: performance.now() - (Number.isFinite(run.elapsed) ? Math.max(0, run.elapsed as number) : 0) * 1000,
           }
           runCountedRef.current = true
           setNotice("Run restored")
@@ -386,6 +407,11 @@ export default function PlanetGame() {
   }, [])
 
   const bell = useCallback((freq: number, gainPeak: number, dur = 0.9, delay = 0) => {
+    // Sound is decoration: a WebAudio error (interrupted context on
+    // iOS, node limits after a long game) must never take the game
+    // down - an uncaught throw in finishGame/merge turned into the
+    // white application-error page at game over.
+    try {
     const ctx = ensureAudio()
     if (!ctx) return
     const t = ctx.currentTime + delay
@@ -414,9 +440,11 @@ export default function PlanetGame() {
     echoGain.gain.value = 0.18
     filter.connect(gain).connect(comp).connect(ctx.destination)
     gain.connect(echo).connect(echoGain).connect(comp)
+    } catch { /* no sound, game continues */ }
   }, [ensureAudio])
 
   const playDrop = useCallback((tier: number) => {
+    try {
     const ctx = ensureAudio()
     if (!ctx) return
     const t = ctx.currentTime
@@ -450,6 +478,7 @@ export default function PlanetGame() {
     osc.connect(og).connect(ctx.destination)
     osc.start(t)
     osc.stop(t + 0.6)
+    } catch { /* no sound, game continues */ }
   }, [ensureAudio])
 
   const playMerge = useCallback((tier: number, chain: number) => {
@@ -1288,14 +1317,14 @@ export default function PlanetGame() {
         {over && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#070b18]/85 px-6 text-center">
             <div className="text-3xl font-bold text-white">Game over</div>
-            <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[Math.max(0, biggest)].name}</strong></div>
+            <div className="text-lg text-indigo-200">Biggest planet: <strong className="text-white">{PLANETS[Math.min(9, Math.max(0, Number.isFinite(biggest) ? biggest : 0))].name}</strong></div>
             <div className="text-4xl font-bold text-amber-200">{fmt(score)} points</div>
             <div className="text-base text-indigo-200">Best: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong></div>
             <div className="text-sm text-indigo-300">{finalStats.drops} drops · longest chain ×{Math.max(1, finalStats.longestChain)} · {Math.floor(finalStats.seconds / 60)}:{String(finalStats.seconds % 60).padStart(2, "0")} min</div>
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
-            {rank === null && (boardCache.all?.entries.length ?? 0) > 0 && (
+            {rank === null && Array.isArray(boardCache.all?.entries) && boardCache.all.entries.length > 0 && (
               <div className="text-sm font-semibold text-indigo-200">
-                That would be #{(boardCache.all?.entries.filter((e) => e.score > score).length ?? 0) + 1} all time
+                That would be #{boardCache.all.entries.filter((e) => e.score > score).length + 1} all time
               </div>
             )}
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
