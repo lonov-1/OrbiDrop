@@ -90,7 +90,11 @@ const H = 580
 // playtest decides whether this is enough.
 // Game over is the net danger counter: age > 1.0 s, top above the
 // line and speed < 300 px/s accumulate danger += dt, otherwise it
-// decays at dt * 2; game over at > 1.35 s.
+// decays at dt * 2. Leon set the countdown to exactly 5 seconds
+// (2027-01-01, was 1.35 s): the big pill counts 5.0 s down while a
+// settled planet stays over the line, game over at 5 s net, and
+// getting the pile back below the line hides the pill at once and
+// lets the counter decay, so a merge can still rescue the run.
 const WALL_L = 26
 const WALL_R = W - 26
 const FLOOR_Y = H - 14
@@ -98,6 +102,7 @@ const DANGER_Y = 170
 const DROP_Y = 62
 const GRAVITY = 1900
 const DROP_COOLDOWN_MS = 700
+const DANGER_LIMIT_S = 5
 
 function fieldView(width: number, height: number) {
   const scale = Math.min(width / W, height / H)
@@ -144,6 +149,34 @@ type BoardData = { entries: Entry[]; offline: boolean }
 type Popup = { x: number; y: number; text: string; life: number; color: string }
 
 const fmt = (n: number) => (Number.isFinite(n) ? n : 0).toLocaleString("en-US")
+
+// Leaderboard identity: scores save automatically at game over under
+// the player's chosen name, or under a guest name when they never
+// picked one. The guest suffix is random, generated on this device
+// and stored only in local storage - no fingerprinting, and it is
+// not derived from the anonymous player key, so showing it in the
+// public leaderboard reveals nothing about that key.
+function makeGuestName() {
+  const chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+  let suffix = ""
+  try {
+    const bytes = new Uint8Array(4)
+    crypto.getRandomValues(bytes)
+    suffix = Array.from(bytes, (b) => chars[b % chars.length]).join("")
+  } catch {
+    suffix = Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join("")
+  }
+  return `Guest-${suffix}`
+}
+function validLeaderboardName(raw: string) {
+  const clean = raw.trim().replace(/\s+/g, " ").slice(0, 16)
+  // Same blocklist as the leaderboard API, so a stored name the
+  // server would reject falls back to the guest name instead of
+  // making every automatic save fail.
+  const blocked = ["fuck", "shit", "bitch", "nigger", "hitler", "arsch", "fotze", "hurensohn"]
+  const lower = clean.toLowerCase()
+  return clean.length >= 2 && /^[\p{L}\p{N} _.\-]+$/u.test(clean) && !blocked.some((w) => lower.includes(w)) ? clean : ""
+}
 const clampTier = (n: unknown, fallback = 0) => Number.isFinite(n as number) ? Math.min(9, Math.max(0, Math.floor(n as number))) : fallback
 const safeNum = (n: unknown, fallback = 0) => Number.isFinite(n as number) ? (n as number) : fallback
 
@@ -222,9 +255,16 @@ export default function PlanetGame() {
   const boardInflightRef = useRef<Set<BoardRange>>(new Set())
   const [name, setName] = useState("")
   const [savedName, setSavedName] = useState("")
+  const [guestName, setGuestName] = useState("")
+  const guestNameRef = useRef("")
+  const playerKeyRef = useRef("")
+  // Bumped on every game over and restart, so a late auto-save
+  // response never writes rank/notice into the next run.
+  const saveSeqRef = useRef(0)
+  const autoSaveRef = useRef<(score: number, biggest: number) => void>(() => {})
   const [rank, setRank] = useState<number | null>(null)
   const [notice, setNotice] = useState("")
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle")
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "offline">("idle")
   const [games, setGames] = useState(0)
   const [warning, setWarning] = useState(false)
   const warningRef = useRef(false)
@@ -272,12 +312,22 @@ export default function PlanetGame() {
       if (b > 0) setBest(b)
       setBestDate(localStorage.getItem("orbidrop-planet-best-date") || "")
       setGames(Number(localStorage.getItem("orbidrop-planet-games") || 0))
-      const n = localStorage.getItem("orbidrop-planet-name") || ""
-      setName(n)
+      const n = validLeaderboardName(localStorage.getItem("orbidrop-planet-name") || "")
       setSavedName(n)
-      if (!localStorage.getItem("orbidrop-planet-player")) {
-        localStorage.setItem("orbidrop-planet-player", crypto.randomUUID())
+      let guest = validLeaderboardName(localStorage.getItem("orbidrop-planet-guest") || "")
+      if (!guest.startsWith("Guest-")) {
+        guest = makeGuestName()
+        localStorage.setItem("orbidrop-planet-guest", guest)
       }
+      guestNameRef.current = guest
+      setGuestName(guest)
+      setName(n || guest)
+      let player = localStorage.getItem("orbidrop-planet-player") || ""
+      if (!player) {
+        player = crypto.randomUUID()
+        localStorage.setItem("orbidrop-planet-player", player)
+      }
+      playerKeyRef.current = player
       // Last visit's leaderboard, shown instantly while the fresh
       // preload runs in the background.
       const cachedBoard = localStorage.getItem("orbidrop-planet-board-cache")
@@ -305,7 +355,15 @@ export default function PlanetGame() {
           setBoardCache(clean)
         }
       }
-    } catch { /* private mode */ }
+    } catch { /* private mode: identity stays in memory for this visit */ }
+    if (!guestNameRef.current) {
+      guestNameRef.current = makeGuestName()
+      setGuestName(guestNameRef.current)
+      setName((prev) => prev || guestNameRef.current)
+    }
+    if (!playerKeyRef.current) {
+      try { playerKeyRef.current = crypto.randomUUID() } catch { playerKeyRef.current = `player-${Date.now()}-${Math.floor(Math.random() * 1e9)}` }
+    }
     aimXRef.current = W / 2
     statsRef.current = { drops: 0, longestChain: 0, startedAt: performance.now() }
     const first = randomTier()
@@ -516,6 +574,11 @@ export default function PlanetGame() {
       seconds: Math.max(0, Math.round((performance.now() - statsRef.current.startedAt) / 1000)),
     })
     const s = stateRef.current.score
+    // Every finished game saves to the leaderboard automatically,
+    // under the chosen name or the guest name. The API keeps only
+    // the player's best scores, so this never spams the board.
+    saveSeqRef.current += 1
+    autoSaveRef.current(s, Math.max(0, stateRef.current.biggest))
     try {
       const prev = Number(localStorage.getItem("orbidrop-planet-best") || 0)
       if (s > prev) {
@@ -571,6 +634,7 @@ export default function PlanetGame() {
   }, [current, next, ensureAudio, playDrop, saveRun])
 
   const restart = useCallback(() => {
+    saveSeqRef.current += 1
     setConfirmRestart(false)
     aimXRef.current = W / 2
     statsRef.current = { drops: 0, longestChain: 0, startedAt: performance.now() }
@@ -591,6 +655,7 @@ export default function PlanetGame() {
     setBanner("")
     setNotice("")
     setSaveState("idle")
+    setName(savedName || guestNameRef.current)
     chainRef.current = { count: 0, until: 0 }
     runCountedRef.current = false
     try { localStorage.removeItem("orbidrop-planet-run") } catch { /* ignore */ }
@@ -600,7 +665,7 @@ export default function PlanetGame() {
     const upcoming = randomTier()
     setNext(upcoming)
     nextRef.current = upcoming
-  }, [])
+  }, [savedName])
 
   useEffect(() => { stateRef.current.modal = panel !== "none" }, [panel])
 
@@ -827,8 +892,11 @@ export default function PlanetGame() {
         }
         // Game over: a body older than 1.0 s whose top is above the
         // red line and which moves slower than 300 px/s accumulates
-        // danger += dt; otherwise danger decays at dt * 2. Past
-        // 1.35 s net, the game stops and shows the final score.
+        // danger += dt; otherwise danger decays at dt * 2. The
+        // countdown is exactly DANGER_LIMIT_S (5 s): it shows from
+        // 5.0 s while a settled planet is over the line, the game
+        // stops at 5 s net, and dropping back below the line hides
+        // the pill immediately while the counter decays.
         let dangerNow = false
         let dangerMax = 0
         for (const b of bodies) {
@@ -837,15 +905,15 @@ export default function PlanetGame() {
           const speed = Math.hypot(b.vx, b.vy)
           if (age > 1.0 && b.y - r < DANGER_Y && speed < 300) {
             b.danger += dt
+            dangerNow = true
           } else {
             b.danger = Math.max(0, b.danger - dt * 2)
           }
           dangerMax = Math.max(dangerMax, b.danger)
-          if (b.danger > 0.15) dangerNow = true
-          if (b.danger > 1.35) { finishGame(); break }
+          if (b.danger >= DANGER_LIMIT_S) { finishGame(); break }
         }
         if (!stateRef.current.over && dangerNow !== dangerRef.current) { dangerRef.current = dangerNow; setDanger(dangerNow) }
-        const secsLeft = dangerNow ? Math.max(0, 1.35 - dangerMax) : 0
+        const secsLeft = dangerNow ? Math.max(0, DANGER_LIMIT_S - dangerMax) : 0
         if (Math.abs(secsLeft - dangerSecsRef.current) > 0.1) { dangerSecsRef.current = secsLeft; setDangerSecs(secsLeft) }
       }
 
@@ -927,7 +995,7 @@ export default function PlanetGame() {
       ctx.globalAlpha = warningRef.current ? 0.75 + Math.sin(now / 110) * 0.25 : 0.55
       ctx.fillStyle = "#ff8a8a"
       ctx.fillText("⚠ DANGER LINE", WALL_L + 6, DANGER_Y - 6)
-      if (warningRef.current && dangerSecsRef.current > 0) {
+      if (warningRef.current && dangerRef.current) {
         // Big pulsing countdown pill centred on the line, so the
         // remaining time cannot be missed while deciding whether
         // one more drop can still save the run.
@@ -1033,7 +1101,7 @@ export default function PlanetGame() {
       const rawEntries = Array.isArray(data.entries) ? data.entries : []
       const fresh: BoardData = {
         offline: false,
-        entries: rawEntries.filter((e: Entry) => e && typeof e.name === "string" && Number.isFinite(e.score)).map((e: Entry) => ({
+        entries: rawEntries.filter((e: Entry) => e && typeof e.name === "string" && Number.isFinite(e.score)).slice(0, 10).map((e: Entry) => ({
           name: e.name, score: e.score, biggest: clampTier(e.biggest), created_at: typeof e.created_at === "string" ? e.created_at : "",
           mine: e.mine === true,
         })),
@@ -1061,31 +1129,73 @@ export default function PlanetGame() {
   // the cached results.
   useEffect(() => { if (panel === "board") void loadBoard(tab) }, [panel, tab, loadBoard])
 
-  const submitScore = useCallback(async () => {
-    const clean = name.trim().slice(0, 16)
-    if (clean.length < 2) { setNotice("Pick a name with at least 2 characters."); return }
+  // Saves the finished game to the leaderboard. Called automatically
+  // at game over (auto: true, name from storage or the guest name)
+  // and from the game-over name field when the player changes their
+  // name - that re-saves the same finished game, and the API renames
+  // the player's kept best entries instead of adding a new row.
+  // Clearing the field switches back to the guest name.
+  const submitScore = useCallback(async (opts: { score: number; biggest: number; auto?: boolean; nameInput?: string }) => {
+    const seq = saveSeqRef.current
+    let clean = ""
+    if (opts.auto) {
+      try { clean = validLeaderboardName(localStorage.getItem("orbidrop-planet-name") || "") } catch { /* private mode */ }
+      if (!clean) clean = guestNameRef.current || makeGuestName()
+      if (!guestNameRef.current) { guestNameRef.current = clean; setGuestName(clean) }
+    } else {
+      const typed = (opts.nameInput ?? "").trim()
+      if (typed && !validLeaderboardName(typed)) { setNotice("Pick a name with at least 2 characters."); return }
+      clean = validLeaderboardName(typed) || guestNameRef.current || makeGuestName()
+      try {
+        if (clean === guestNameRef.current) localStorage.removeItem("orbidrop-planet-name")
+        else localStorage.setItem("orbidrop-planet-name", clean)
+      } catch { /* private mode */ }
+      setSavedName(clean === guestNameRef.current ? "" : clean)
+      setName(clean)
+    }
     setSaveState("saving")
+    if (opts.auto) setNotice(`Saving automatically as ${clean}…`)
     try {
-      localStorage.setItem("orbidrop-planet-name", clean)
-      setSavedName(clean)
+      let player = playerKeyRef.current
+      try { player = localStorage.getItem("orbidrop-planet-player") || player } catch { /* private mode */ }
+      if (!player) {
+        player = crypto.randomUUID()
+        playerKeyRef.current = player
+        try { localStorage.setItem("orbidrop-planet-player", player) } catch { /* private mode */ }
+      }
       const res = await fetch("/api/leaderboard", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: clean,
-          score: stateRef.current.score,
-          biggest: Math.max(0, stateRef.current.biggest),
-          player_key: localStorage.getItem("orbidrop-planet-player") || "",
+          score: opts.score,
+          biggest: Math.max(0, opts.biggest),
+          player_key: player,
         }),
       })
       const data = await res.json()
-      if (!res.ok || data.offline) { setSaveState("idle"); setNotice("Leaderboard is offline right now – your score is saved on this device."); return }
+      if (!res.ok || data.offline) throw new Error("offline")
       void loadBoard("all"); void loadBoard("week")
+      if (seq !== saveSeqRef.current) return
       setRank(typeof data.rank === "number" ? data.rank : null)
       setSaveState("saved")
-      setNotice(data.rank ? `Saved – you are #${data.rank} all time!` : "Saved!")
-    } catch { setSaveState("idle"); setNotice("Leaderboard is offline right now – your score is saved on this device.") }
-  }, [name, loadBoard])
+      setNotice(opts.auto
+        ? data.improvedAll
+          ? `New all-time best – saved automatically as ${clean} ✓`
+          : data.improvedWeek
+            ? `New best this week – saved automatically as ${clean} ✓`
+            : `Saved automatically as ${clean} – your best score stays ✓`
+        : `Name updated to ${clean} ✓`)
+    } catch {
+      if (seq !== saveSeqRef.current) return
+      setSaveState("offline")
+      setNotice("Leaderboard is offline right now – your score is saved on this device.")
+    }
+  }, [loadBoard])
+
+  useEffect(() => {
+    autoSaveRef.current = (score, biggest) => { void submitScore({ score, biggest, auto: true }) }
+  }, [submitScore])
 
   const share = useCallback(async () => {
     // Share image for the planet merge game: score, biggest planet with
@@ -1334,20 +1444,15 @@ export default function PlanetGame() {
             <div className="text-base text-indigo-200">Best: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong></div>
             <div className="text-sm text-indigo-300">{finalStats.drops} drops · longest chain ×{Math.max(1, finalStats.longestChain)} · {Math.floor(finalStats.seconds / 60)}:{String(finalStats.seconds % 60).padStart(2, "0")} min</div>
             {rank !== null && <div className="text-base font-semibold text-teal-300">Rank #{rank} all time</div>}
-            {rank === null && Array.isArray(boardCache.all?.entries) && boardCache.all.entries.length > 0 && (
-              <div className="text-sm font-semibold text-indigo-200">
-                That would be #{boardCache.all.entries.filter((e) => e.score > score).length + 1} all time
-              </div>
-            )}
             <div className="mt-1 flex w-full max-w-[300px] gap-2">
               <input
                 value={name}
-                onChange={(e) => { setName(e.target.value.slice(0, 16)); if (saveState === "saved") setSaveState("idle") }}
-                placeholder="Your name"
+                onChange={(e) => setName(e.target.value.slice(0, 16))}
+                placeholder={guestName || "Your name"}
                 aria-label="Your name for the leaderboard"
                 className="h-11 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white placeholder:text-indigo-300"
               />
-              <button type="button" disabled={saveState !== "idle"} className={`h-11 shrink-0 rounded-full px-4 font-bold ${saveState === "saved" ? "bg-[#2e7d32] text-white" : "bg-[#ffb340] text-[#2a1800]"} ${saveState === "saving" ? "opacity-70" : ""}`} onClick={() => void submitScore()}>{saveState === "saved" ? "Saved ✓" : saveState === "saving" ? "Saving…" : "Save"}</button>
+              <button type="button" disabled={saveState === "saving" || name.trim() === (savedName || guestName)} className={`h-11 shrink-0 rounded-full px-4 font-bold ${saveState === "saved" && name.trim() === (savedName || guestName) ? "bg-[#2e7d32] text-white" : "bg-[#ffb340] text-[#2a1800]"} ${saveState === "saving" ? "opacity-70" : ""}`} onClick={() => void submitScore({ score, biggest: Math.max(0, biggest), nameInput: name })}>{saveState === "saving" ? "Saving…" : saveState === "saved" && name.trim() === (savedName || guestName) ? "Saved ✓" : "Update name"}</button>
             </div>
             <div className="flex h-6 items-center overflow-hidden text-sm text-indigo-200"><span className="truncate">{notice}</span></div>
             <div className="flex gap-2">
@@ -1365,7 +1470,7 @@ export default function PlanetGame() {
             </div>
             {panel === "info" ? (
               <div className="mt-2 text-[15px] leading-relaxed text-indigo-100">
-                <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but if a planet stays over the labelled danger line, the countdown runs and the game ends. Your run is saved on this device and resumes after a reload.</p>
+                <p>Drag to aim, release to drop. Two planets of the same kind merge into the next bigger one. Make the Sun – but if a planet stays over the labelled danger line, a 5-second countdown runs and the game ends when it reaches zero. Merge or drop the pile back below the line to rescue the run. Your run is saved on this device and resumes after a reload, and every finished game saves automatically to the leaderboard under your name – or a guest name if you never picked one. You can change your name on the game-over screen.</p>
                 <p className="mt-3 font-bold text-white">Planet order (real diameters)</p>
                 <ul className="mt-1 space-y-1">
                   {PLANETS.map((p, i) => (
@@ -1395,15 +1500,15 @@ export default function PlanetGame() {
                   Your best{score > best ? " (incl. current game)" : ""}: <strong className="text-amber-200">{fmt(Math.max(best, score))}</strong>
                   {bestDate ? <span className="text-indigo-300"> · {new Date(`${bestDate}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}</span> : null}
                   {games > 0 ? <span className="text-indigo-300"> · {games} {games === 1 ? "game" : "games"}</span> : null}
-                  {savedName ? <span className="text-indigo-300"> · playing as {savedName}</span> : null}
+                  {(savedName || guestName) ? <span className="text-indigo-300"> · playing as {savedName || guestName}</span> : null}
                 </div>
+                <div className="mt-1 text-[13px] text-indigo-300">Top 10 · one best score per player · scores save automatically after each game</div>
                 {/* One name field only (on the game-over screen). Here
-                    the player sees where their best would place, even
-                    before saving a name. */}
+                    the player sees where their current best would
+                    place; finished games save automatically. */}
                 {entries.length > 0 && !entries.some((e) => e.mine && e.score >= Math.max(best, score)) && (
                   <div className="mt-2 rounded-2xl bg-teal-400/15 px-3 py-2 text-[15px] font-semibold text-teal-200">
                     Your best would be #{entries.filter((e) => e.score > Math.max(best, score)).length + 1} {tab === "all" ? "all time" : "this week"}
-                    {savedName ? "" : " – save it with a name after a game"}
                   </div>
                 )}
                 {boardLoading ? (
@@ -1414,7 +1519,7 @@ export default function PlanetGame() {
                   <p className="mt-3 text-[15px] text-indigo-200">No scores yet – be the first on the list!</p>
                 ) : (
                   <ol className="mt-3 space-y-1.5">
-                    {entries.map((e, i) => (
+                    {entries.slice(0, 10).map((e, i) => (
                       <li key={`${e.name}-${i}`} className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 ${e.mine ? "bg-teal-400/20" : "bg-white/5"}`}>
                         <span className="min-w-0 truncate font-semibold">{i + 1}. {e.name}{e.mine ? " · YOU" : ""}</span>
                         <span className="shrink-0 text-indigo-200">{PLANETS[clampTier(e.biggest)].name} · <strong className="text-amber-200">{fmt(e.score)}</strong></span>
