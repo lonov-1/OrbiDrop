@@ -1,5 +1,10 @@
 -- Public leaderboard for the Orbidrop planet merge game.
--- One row per finished game; the API shows each player's best score.
+-- Scores save automatically after every game, but the API keeps at
+-- most two rows per player in this table: their all-time best and,
+-- when that best is from an earlier week, their best score of the
+-- current week. No schema change is needed for that; the API updates
+-- the kept rows in place instead of inserting a row per game, and
+-- shows the top 10 players (one best score per player).
 -- Run this in the Supabase SQL editor (or via supabase db push) before the
 -- leaderboard can store scores. Until then the game shows a local fallback.
 --

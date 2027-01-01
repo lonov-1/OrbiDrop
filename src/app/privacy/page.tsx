@@ -34,17 +34,27 @@ export default function Privacy() {
 
       <h3>Public Leaderboard</h3>
       <p>
-        If you choose to save a score to the public leaderboard, we store the name you
-        freely choose (a nickname is enough – please do not use your full real name),
-        your score, your biggest planet, an anonymous player ID and the time of the
-        game. The purpose is only to show the all-time and weekly leaderboard inside
-        the game. No account, email address or password is needed or stored.
+        Every finished game is saved automatically to the public leaderboard. We store
+        the name you freely choose (a nickname is enough – please do not use your full
+        real name), or a guest name such as &quot;Guest-AB12&quot; if you never picked
+        one. The guest name is generated randomly on your device and stored only in
+        your browser; it is not derived from your anonymous player ID and we do not
+        use fingerprinting. Along with the name we store your score, your biggest
+        planet, an anonymous player ID (never shown publicly) and the time of the
+        game. Only your best scores are kept – at most your all-time best and your
+        best score of the current week – and the leaderboard shows the top 10 players.
+        You can change your name on the game-over screen; clearing it switches your
+        entry back to your guest name. The purpose is only to show the all-time and
+        weekly leaderboard inside the game. No account, email address or password is
+        needed or stored.
       </p>
       <p>
-        The legal basis is your consent when you press &quot;Save&quot; (Art. 6(1)(a) GDPR).
-        You can have your leaderboard entry deleted at any time by emailing us at the
-        address below – tell us the name you used and we will remove it. Leaderboard
-        data is stored on servers provided by Supabase.
+        The legal basis is our legitimate interest in operating the leaderboard
+        (Art. 6(1)(f) GDPR); a name you enter yourself is stored at your request.
+        You can object to this processing and have your leaderboard entry deleted at
+        any time by emailing us at the address below – tell us the name shown in the
+        leaderboard and we will remove it. Leaderboard data is stored on servers
+        provided by Supabase.
       </p>
 
       <h3>Storage</h3>
@@ -86,7 +96,7 @@ export default function Privacy() {
       <p>
         We do not use tracking cookies, and Vercel Web Analytics works without cookies
         as well. Only necessary local storage is used to make the game work (your best
-        score, your chosen leaderboard name and an anonymous player ID).
+        score, your chosen leaderboard name, your guest name and an anonymous player ID).
       </p>
 
       <h3>Purpose</h3>
