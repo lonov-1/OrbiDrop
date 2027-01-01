@@ -1135,8 +1135,9 @@ export default function PlanetGame() {
   // name - that re-saves the same finished game, and the API renames
   // the player's kept best entries instead of adding a new row.
   // Clearing the field switches back to the guest name.
-  const submitScore = useCallback(async (opts: { score: number; biggest: number; auto?: boolean; nameInput?: string }) => {
-    const seq = saveSeqRef.current
+  const submitScore = useCallback(async (opts: { score: number; biggest: number; auto?: boolean; nameInput?: string; retried?: boolean }) => {
+    // A manual rename supersedes a pending automatic save/retry.
+    const seq = opts.auto ? saveSeqRef.current : ++saveSeqRef.current
     let clean = ""
     if (opts.auto) {
       try { clean = validLeaderboardName(localStorage.getItem("orbidrop-planet-name") || "") } catch { /* private mode */ }
@@ -1190,6 +1191,13 @@ export default function PlanetGame() {
       if (seq !== saveSeqRef.current) return
       setSaveState("offline")
       setNotice("Leaderboard is offline right now – your score is saved on this device.")
+      // One automatic retry, in case the connection just hiccuped;
+      // a restart or manual rename in the meantime cancels it via seq.
+      if (opts.auto && !opts.retried) {
+        window.setTimeout(() => {
+          if (seq === saveSeqRef.current) void submitScore({ ...opts, retried: true })
+        }, 6000)
+      }
     }
   }, [loadBoard])
 
