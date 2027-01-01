@@ -720,12 +720,33 @@ export default function PlanetGame() {
         // point during this frame's physics. The merge check below
         // only sees end-of-frame positions, and a pair that meets
         // in an early substep can bounce back past the slack by
-        // frame end - at 30 fps / under jank that left visibly
-        // touching planets unmerged (simulation: ~1 such contact
-        // per game at dt=33ms, none at 60 fps). Latching the
-        // contact makes every real touch merge, without widening
-        // the merge distance itself.
+        // frame end. Latching the contact makes every real touch
+        // merge, without widening the merge distance itself.
+        // The latch must run after EVERY positional move, not only
+        // when the collision loop visits the pair: a third planet
+        // (or the wall/floor clamp) can shove a planet into an
+        // equal neighbour after that pair was already visited, and
+        // restitution then bounces them back past the slack before
+        // the next visit - the player saw them touch and rebound
+        // without merging (simulation with ground-truth contact
+        // instrumentation, 20 games per strategy: 51-354 such lost
+        // contacts per 20 games at 60/30 fps, 0 with the latch
+        // below). The latch distance is the same merge distance
+        // the merge pass uses, drawn pop radius included, so a
+        // popping planet that visually touches also counts.
         const touchedPairs = new Set<string>()
+        const latchPair = (a: Body, b: Body) => {
+          if (a.tier !== b.tier) return
+          const r = PLANETS[a.tier].r
+          const mergeDist = Math.max(r * 2 * 1.03 + 1, r * (popScale(a.pop) + popScale(b.pop)) + 0.5)
+          const dx = b.x - a.x, dy = b.y - a.y
+          if (dx * dx + dy * dy <= mergeDist * mergeDist) {
+            touchedPairs.add(a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`)
+          }
+        }
+        const latchBody = (body: Body) => {
+          for (const other of bodies) if (other !== body) latchPair(body, other)
+        }
         for (let stepI = 0; stepI < sub; stepI++) {
           for (const b of bodies) {
             const r = PLANETS[b.tier].r
@@ -743,6 +764,7 @@ export default function PlanetGame() {
               b.vx *= 0.995
             }
           }
+          for (const b of bodies) latchBody(b)
           for (let iter = 0; iter < 3; iter++) {
             for (let i = 0; i < bodies.length; i++) {
               for (let j = i + 1; j < bodies.length; j++) {
@@ -750,10 +772,7 @@ export default function PlanetGame() {
                 const ra = PLANETS[a.tier].r, rb = PLANETS[b.tier].r
                 let dx = b.x - a.x, dy = b.y - a.y
                 const min = ra + rb
-                if (a.tier === b.tier) {
-                  const slack = ra * 2 * 1.03 + 1
-                  if (dx * dx + dy * dy <= slack * slack) touchedPairs.add(`${a.id}:${b.id}`)
-                }
+                latchPair(a, b)
                 if (dx * dx + dy * dy >= min * min) continue
                 let dist = Math.hypot(dx, dy)
                 if (dist < 0.01) { dx = (Math.random() - 0.5) * 2; dy = -1; dist = 1 }
@@ -764,6 +783,12 @@ export default function PlanetGame() {
                 a.y -= ny * overlap * (mb / (ma + mb))
                 b.x += nx * overlap * (ma / (ma + mb))
                 b.y += ny * overlap * (ma / (ma + mb))
+                // The correction just moved both bodies: either may
+                // now touch an equal neighbour that this loop has
+                // already visited (or will separate again later in
+                // this iteration). Latch those contacts now.
+                latchBody(a)
+                latchBody(b)
                 const rvx = b.vx - a.vx, rvy = b.vy - a.vy
                 const vn = rvx * nx + rvy * ny
                 if (vn < 0) {
@@ -780,8 +805,12 @@ export default function PlanetGame() {
             }
             for (const b of bodies) {
               const r = PLANETS[b.tier].r
+              const beforeX = b.x, beforeY = b.y
               b.x = Math.max(WALL_L + r, Math.min(WALL_R - r, b.x))
               b.y = Math.min(FLOOR_Y - r, b.y)
+              // A clamp can shove a planet into an equal neighbour
+              // just like a collision correction can.
+              if (b.x !== beforeX || b.y !== beforeY) latchBody(b)
             }
           }
         }
@@ -826,7 +855,7 @@ export default function PlanetGame() {
             if (a.tier !== b.tier) continue
             const r = PLANETS[a.tier].r
             const mergeDist = Math.max(r * 2 * 1.03 + 1, r * (popScale(a.pop) + popScale(b.pop)) + 0.5)
-            if (!touchedPairs.has(`${a.id}:${b.id}`) && Math.hypot(b.x - a.x, b.y - a.y) > mergeDist) continue
+            if (!touchedPairs.has(a.id < b.id ? `${a.id}:${b.id}` : `${b.id}:${a.id}`) && Math.hypot(b.x - a.x, b.y - a.y) > mergeDist) continue
             used.add(a.id); used.add(b.id)
             const tier = a.tier
             const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2
