@@ -20,9 +20,9 @@ export const metadata: Metadata = {
     siteName: "Orbidrop",
     title: guideTitle,
     description: guideDescription,
-    images: [{ url: "/opengraph-image?v=planet-merge-2", width: 1200, height: 630, alt: "Orbidrop – free planet merge game" }],
+    images: [{ url: "/opengraph-image?v=planet-merge-3", width: 1200, height: 630, alt: "Orbidrop – free planet merge game" }],
   },
-  twitter: { card: "summary_large_image", title: guideTitle, description: guideDescription, images: ["/opengraph-image?v=planet-merge-2"] },
+  twitter: { card: "summary_large_image", title: guideTitle, description: guideDescription, images: ["/opengraph-image?v=planet-merge-3"] },
 }
 
 const faqs = [

@@ -38,9 +38,9 @@ export const metadata: Metadata = {
     siteName: "Orbidrop",
     title: defaultTitle,
     description: defaultDescription,
-    images: [{ url: "/opengraph-image?v=planet-merge-2", width: 1200, height: 630, alt: "Orbidrop – free planet merge game" }],
+    images: [{ url: "/opengraph-image?v=planet-merge-3", width: 1200, height: 630, alt: "Orbidrop – free planet merge game" }],
   },
-  twitter: { card: "summary_large_image", title: defaultTitle, description: defaultDescription, images: ["/opengraph-image?v=planet-merge-2"] },
+  twitter: { card: "summary_large_image", title: defaultTitle, description: defaultDescription, images: ["/opengraph-image?v=planet-merge-3"] },
   manifest: "/manifest.json",
   appleWebApp: { capable: true, title: "Orbidrop", statusBarStyle: "black-translucent" },
   robots: {
@@ -86,7 +86,7 @@ const structuredDataJsonLd = {
       inLanguage: "en",
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", availability: "https://schema.org/InStock" },
-      image: `${siteUrl}/opengraph-image?v=planet-merge-2`,
+      image: `${siteUrl}/opengraph-image?v=planet-merge-3`,
     },
   ],
 }
